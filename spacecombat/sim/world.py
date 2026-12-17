@@ -52,15 +52,29 @@ class World:
 
     # ---- ships ----------------------------------------------------------
     def add_ship(self, name: str, team: int = 0, color: int = 0,
-                 pos: np.ndarray | None = None, R: np.ndarray | None = None) -> Ship:
+                 pos: np.ndarray | None = None, R: np.ndarray | None = None,
+                 ship_id: int | None = None) -> Ship:
+        if ship_id is None:
+            ship_id = self._next_id
+        self._next_id = max(self._next_id, ship_id) + 1
         ship = Ship(
-            id=self._next_id, name=name, team=team, color=color, spec=self.tuning.ship,
+            id=ship_id, name=name, team=team, color=color, spec=self.tuning.ship,
             pos=self.spawn_point() if pos is None else np.asarray(pos, float),
             R=random_rotation(self.rng) if R is None else np.asarray(R, float),
         )
-        self._next_id += 1
         self.ships[ship.id] = ship
         return ship
+
+    def remove_ship(self, ship_id: int) -> None:
+        """Take a ship out of the match (a player left, or a bot made room)."""
+        self.ships.pop(ship_id, None)
+        for s in self.ships.values():
+            if s.target_id == ship_id:
+                s.target_id = 0
+                s.lock_progress = 0.0
+            if s.last_attacker == ship_id:
+                s.last_attacker = 0
+        self._ram_cooldowns = {k: v for k, v in self._ram_cooldowns.items() if ship_id not in k}
 
     def is_enemy(self, a: Ship, b: Ship) -> bool:
         return a.id != b.id and (a.team == 0 or a.team != b.team)
@@ -189,7 +203,7 @@ class World:
         vel = self._assisted_aim(ship, pos, speed) * speed
         self.lasers.add(pos, vel, ship.id, ship.team, laser.life)
         ship.fire_cooldown = laser.cooldown
-        events.append(LaserFired(ship.id, pos))
+        events.append(LaserFired(ship.id, pos, vel))
 
     # ---- missiles ----------------------------------------------------------
     def _update_lock(self, ship: Ship, dt: float, prev_target: int) -> None:

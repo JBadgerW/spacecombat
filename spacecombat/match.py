@@ -34,39 +34,87 @@ def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | Non
     """Returns (world, player_ship_or_None, bots). player_name None = bots only (demo)."""
     rules = MatchRules(setup.mode, setup.score_limit, setup.time_limit_min * 60.0)
     world = World(seed=seed, rules=rules, tuning=tuning)
-    rng = world.rng
     n_bots = max(0, min(setup.bots, MAX_SHIPS - (1 if player_name else 0)))
-    difficulty = setup.difficulty if setup.difficulty in DIFFICULTIES or setup.difficulty == "drones" \
-        else "normal"
-    names = [n for n in CALLSIGNS if n != (player_name or "").upper()]
-    rng.shuffle(names)
 
-    team_sizes = {1: 0, 2: 0}
     player = None
     if player_name:
         team = setup.player_team if setup.mode == TEAMS else 0
         color = TEAM_COLORS[team] if team else 0
         player = world.add_ship(player_name, team=team, color=color)
         player.aim_assist = aim_assist
-        if team:
-            team_sizes[team] += 1
 
     bots = []
-    for i in range(n_bots):
-        if setup.mode == TEAMS:
-            # Fill the smaller team; ties go to the team without the player.
-            other = 2 if setup.player_team == 1 else 1
-            team = other if team_sizes[other] <= team_sizes[3 - other] else 3 - other
-            team_sizes[team] += 1
-            color = TEAM_COLORS[team]
-        else:
-            team, color = 0, 1 + i % 7
-        ship = world.add_ship(names[i % len(names)], team=team, color=color)
-        if difficulty == "drones":
-            bots.append(WanderBot(ship.id, rng))
-        else:
-            bots.append(CombatBot(ship.id, rng, difficulty))
+    for _ in range(n_bots):
+        add_bot(world, bots, setup, avoid_team=setup.player_team if setup.mode == TEAMS else 0)
     return world, player, bots
+
+
+def team_counts(world) -> dict[int, int]:
+    counts = {1: 0, 2: 0}
+    for s in world.ships.values():
+        if s.team in counts:
+            counts[s.team] += 1
+    return counts
+
+
+def smaller_team(world, avoid_team: int = 0) -> int:
+    """The team with fewer ships; on a tie, not `avoid_team` (else red)."""
+    c = team_counts(world)
+    if c[1] != c[2]:
+        return 1 if c[1] < c[2] else 2
+    return 2 if avoid_team == 1 else 1
+
+
+def free_color(world) -> int:
+    used = {s.color for s in world.ships.values()}
+    for c in range(1, 8):
+        if c not in used:
+            return c
+    return 1 + len(world.ships) % 7
+
+
+def free_callsign(world) -> str:
+    used = {s.name.upper() for s in world.ships.values()}
+    names = [n for n in CALLSIGNS if n not in used]
+    if not names:
+        return f"BOT{len(world.ships) + 1}"
+    return names[int(world.rng.integers(len(names)))]
+
+
+def place_ship(world, setup: MatchSetup, name: str, avoid_team: int = 0):
+    """Add a ship on the right team with a sensible color."""
+    if setup.mode == TEAMS:
+        team = smaller_team(world, avoid_team)
+        return world.add_ship(name, team=team, color=TEAM_COLORS[team])
+    return world.add_ship(name, team=0, color=free_color(world))
+
+
+def add_bot(world, bots: list, setup: MatchSetup, avoid_team: int = 0):
+    """Add one bot (pilot + ship) to the match."""
+    ship = place_ship(world, setup, free_callsign(world), avoid_team)
+    difficulty = setup.difficulty if setup.difficulty in DIFFICULTIES else "normal"
+    if setup.difficulty == "drones":
+        bots.append(WanderBot(ship.id, world.rng))
+    else:
+        bots.append(CombatBot(ship.id, world.rng, difficulty))
+    return ship
+
+
+def remove_bot(world, bots: list, setup: MatchSetup) -> bool:
+    """Take one bot out (from the bigger team in team games). False if there are none."""
+    if not bots:
+        return False
+    choice = bots[-1]
+    if setup.mode == TEAMS:
+        c = team_counts(world)
+        bigger = 1 if c[1] > c[2] else 2
+        for b in reversed(bots):
+            if world.ships[b.ship_id].team == bigger:
+                choice = b
+                break
+    bots.remove(choice)
+    world.remove_ship(choice.ship_id)
+    return True
 
 
 def run_headless(world, bots, seconds: float, player_inputs=None) -> list:

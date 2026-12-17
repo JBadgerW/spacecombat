@@ -11,6 +11,7 @@ import numpy as np
 class LaserFired:
     ship_id: int
     pos: np.ndarray
+    vel: np.ndarray | None = None   # bolt velocity (lets LAN clients draw the bolt)
 
 
 @dataclass

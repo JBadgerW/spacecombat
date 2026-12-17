@@ -90,7 +90,9 @@ def test_title_to_setup_to_match(isolated_config):
 def test_pilot_name_entry(isolated_config):
     g = Game(config.load(), seed=3)
     try:
-        press(g, pygame.K_DOWN, pygame.K_DOWN, pygame.K_RETURN)   # PILOT NAME
+        while g.menus.screens[-1].current().label != "PILOT NAME":
+            press(g, pygame.K_DOWN)
+        press(g, pygame.K_RETURN)
         assert g.menus.capture and g.menus.capture.kind == "text"
         for _ in range(10):
             press(g, pygame.K_BACKSPACE)

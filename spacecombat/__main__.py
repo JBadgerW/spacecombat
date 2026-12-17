@@ -6,6 +6,10 @@ it. Single Player sets up a match against bots (free-for-all or teams).
 In a match: Esc (or gamepad Start) pauses, F1 shows the scoreboard while
 held, V switches between cockpit and chase view, P pauses without a menu,
 F3 toggles the debug overlay, F11 toggles fullscreen.
+
+LAN: Host LAN Game runs the match on this computer and lets others join;
+Join LAN Game finds games on the network (or takes an address). In a LAN
+game the menu doesn't pause anything.
 """
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ from .audio.director import AudioDirector
 from .audio.synth import Sounds
 from .input.manager import InputManager
 from .match import MatchSetup, build_match
+from .input.controls import ControlState
 from .math3d import lerp_rotation, look_rotation
 from .render.camera import Camera
 from .render.effects import Effects
@@ -31,7 +36,7 @@ from .sim.rules import FFA, MatchOver, TEAMS
 from .sim.tuning import AIM_ASSIST, Tuning
 from .sim.world import DT
 from .ui.menu import MenuStack
-from .ui.menus import MatchOverMenu, PauseMenu, TitleMenu, scoreboard_lines
+from .ui.menus import ConnectingMenu, MatchOverMenu, PauseMenu, TitleMenu, scoreboard_lines
 
 MAX_STEPS_PER_FRAME = 5
 DEMO_SETUP = MatchSetup(mode=FFA, bots=6, difficulty="normal", score_limit=0)
@@ -73,16 +78,35 @@ class Game:
         self.player = None
         self.bots: list = []
         self.view_id = 0                 # ship the camera rides on
+        self.net = None                  # HostSession or ClientSession in LAN games
+        self.setup: MatchSetup | None = None
         if start is not None:
             self.start_match(start)
         else:
             self.to_title()
 
     # ---- match lifecycle ------------------------------------------------
+    @property
+    def net_mode(self) -> str:
+        from .net.client import ClientSession
+        if self.net is None:
+            return "local"
+        return "client" if isinstance(self.net, ClientSession) else "host"
+
+    def _close_net(self) -> None:
+        if self.net is not None:
+            self.net.close()
+            self.net = None
+
     def _load_world(self, setup: MatchSetup, player_name: str | None) -> None:
         assist = AIM_ASSIST.get(self.cfg.get("aim_assist", "high"), 0.0)
+        self.setup = setup
         self.world, self.player, self.bots = build_match(
             setup, player_name, self.tuning, self.seed, aim_assist=assist)
+        self._setup_view()
+
+    def _setup_view(self) -> None:
+        """Renderers for the current world (also used when a LAN match starts)."""
         self.camera.view_range = self.world.view_range
         arena = self.world.arena
         self.wire = WireRenderer(self.camera, arena)
@@ -95,8 +119,9 @@ class Game:
         self.acc = 0.0
         self.paused = False
 
-    def to_title(self) -> None:
+    def to_title(self, message: str = "") -> None:
         """Back to the title screen, with a bots-only battle behind it."""
+        self._close_net()
         self.menus.screens.clear()
         self.menus.capture = None
         self._load_world(DEMO_SETUP, None)
@@ -105,6 +130,77 @@ class Game:
         self.audio.master = 0.35
         self.input.mouse.capture(False)
         self.menus.push(TitleMenu(self))
+        if message:
+            self.menus.notify(message, 5.0)
+
+    def start_host(self, setup: MatchSetup) -> None:
+        from .net.host import HostSession
+        self._close_net()
+        try:
+            host = HostSession(self.cfg["player_name"], self.cfg["net"]["port"])
+        except OSError as e:
+            self.menus.notify(f"CAN'T HOST ON PORT {self.cfg['net']['port']}: {e.strerror or e}", 5.0)
+            return
+        self.start_match(setup)
+        self.net = host
+        host.attach(self.world, self.bots, setup, self.player.id)
+        self.hud.toast(f"HOSTING ON PORT {host.port}", 6.0)
+        for m in host.messages:
+            self.hud.toast(m, 6.0)
+        host.messages.clear()
+
+    def play_again(self) -> None:
+        if self.net_mode == "host":
+            host = self.net
+            self.menus.screens.clear()
+            self.menus.capture = None
+            self._load_world(self.setup, self.cfg["player_name"])
+            host.attach(self.world, self.bots, self.setup, self.player.id)
+            self.state = PLAYING
+            self.view_id = self.player.id
+            self.input.mouse.capture(True)
+        else:
+            self.start_match(MatchSetup.from_cfg(self.cfg["match"]))
+
+    def join(self, address: tuple) -> None:
+        from .net.client import ClientSession
+        self._close_net()
+        try:
+            self.net = ClientSession(address, self.cfg["player_name"], self.cfg.get("aim_assist", "high"))
+        except OSError as e:
+            self.menus.notify(f"CAN'T REACH {address[0]}: {e.strerror or e}", 5.0)
+            return
+        self.menus.push(ConnectingMenu(self, self.net.address))
+
+    def _poll_net(self) -> None:
+        net = self.net
+        if net is None:
+            return
+        net.poll()
+        for m in net.messages:
+            self.hud.toast(m, 5.0)
+        net.messages.clear()
+        if self.net_mode != "client":
+            return
+        if net.status in ("rejected", "lost", "closed"):
+            self.to_title(net.reason or "DISCONNECTED")
+            return
+        if net.status == "connected" and net.new_match:
+            net.new_match = False
+            self._enter_client_match()
+
+    def _enter_client_match(self) -> None:
+        """A LAN match (re)started: show the client's mirror of the host's world."""
+        c = self.net
+        self.menus.screens.clear()
+        self.menus.capture = None
+        self.world, self.player, self.bots = c.world, c.own, []
+        self._setup_view()
+        self.state = PLAYING
+        self.view_id = c.own_id
+        self.audio.master = 1.0
+        self.input.mouse.capture(True)
+        self.hud.toast(f"JOINED {c.address[0]}", 4.0)
 
     def start_match(self, setup: MatchSetup) -> None:
         self.menus.screens.clear()
@@ -170,7 +266,7 @@ class Game:
             elif e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_ESCAPE:
                     self.open_pause_menu()
-                elif e.key == pygame.K_p:
+                elif e.key == pygame.K_p and self.net is None:
                     self.paused = not self.paused
                 elif e.key == pygame.K_F3:
                     self.debug = not self.debug
@@ -185,10 +281,18 @@ class Game:
     # ---- simulation -----------------------------------------------------
     def step_sim(self):
         world = self.world
+        mode = self.net_mode
+        if mode == "client" and self.state != TITLE:
+            self.net.tick(self.input.read(DT))      # the host runs the real game
+            return []
         inputs = {b.ship_id: b.think(world, DT) for b in self.bots}
+        if mode == "host":
+            inputs.update(self.net.inputs())
         if self.player is not None:
             inputs[self.player.id] = self.input.read(DT)
         events = world.step(inputs, DT)
+        if mode == "host":
+            self.net.after_step(events)
         self.pending_events += events
         if self.state == TITLE:
             # Demo camera: when the ship we ride is destroyed, follow its killer.
@@ -203,8 +307,8 @@ class Game:
         return events
 
     def sim_running(self) -> bool:
-        if self.state == TITLE:
-            return True
+        if self.state == TITLE or self.net is not None:
+            return True                              # LAN games never pause
         return self.state == PLAYING and not self.paused and not self.menus.open
 
     # ---- rendering --------------------------------------------------------
@@ -218,12 +322,19 @@ class Game:
         surf = self.screen
         surf.fill((0, 0, 0))
         world = self.world
+        if self.net_mode == "client" and self.state != TITLE:
+            self.pending_events += self.net.update_render(self.frame_dt)
+            for e in self.pending_events:
+                if isinstance(e, MatchOver) and self.state == PLAYING:
+                    self.end_match(e)
+        if self.view_id not in world.ships:
+            self.view_id = next(iter(world.ships))
         viewer = world.ships[self.view_id]
         events, self.pending_events = self.pending_events, []
         self.effects.handle(events, world.ships)
         self.hud.handle(events, world, self.player.id if self.player else 0)
         self.audio.handle(events, world, viewer)
-        if self.state == PLAYING and not self.menus.open:
+        if self.state == PLAYING and (not self.menus.open or self.net is not None):
             self.audio.update(self.frame_dt, viewer)
         self.effects.update(self.frame_dt)
         self.hud.update(self.frame_dt)
@@ -300,6 +411,7 @@ class Game:
         """One frame of the main loop (split out so tests can drive it)."""
         self.frame_dt = dt
         self.handle_events()
+        self._poll_net()
         if self.menus.open:
             self.menus.update(dt)
         elif "start" in self.input.nav_events(dt):
@@ -312,11 +424,30 @@ class Game:
         if self.running:
             self.render(self.acc / DT)
 
-    def run(self):
+    def summary(self) -> str:
+        """One line describing the game state (used by automated LAN checks)."""
+        w = self.world
+        ships = " ".join(f"{s.name}:{s.kills}/{s.deaths}" for s in sorted(w.ships.values(), key=lambda s: s.id))
+        status = getattr(self.net, "status", "") if self.net_mode == "client" else ""
+        players = len(getattr(self.net, "players", {})) if self.net_mode == "host" else ""
+        me = self.player.name if self.player else "-"
+        return (f"mode={self.net_mode} state={self.state} status={status} players={players} "
+                f"me={me} time={w.time:.1f} ships=[{ships}]")
+
+    def run(self, exit_after: float = 0.0):
         max_fps = self.cfg["video"]["max_fps"]
-        while self.running:
-            self.frame(self.clock.tick(max_fps) / 1000.0)
-        pygame.quit()
+        elapsed = 0.0
+        try:
+            while self.running:
+                dt = self.clock.tick(max_fps) / 1000.0
+                self.frame(dt)
+                elapsed += dt
+                if exit_after and elapsed >= exit_after:
+                    self.running = False
+                    print("SUMMARY", self.summary(), flush=True)
+        finally:
+            self._close_net()
+            pygame.quit()
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -326,6 +457,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--bots", type=int, help="number of bots (with --quick)")
     ap.add_argument("--difficulty", choices=["drones", "easy", "normal", "ace"])
     ap.add_argument("--teams", action="store_true", help="team match (with --quick)")
+    ap.add_argument("--host", action="store_true", help="host a LAN game with your last settings")
+    ap.add_argument("--join", metavar="ADDRESS", help="join a LAN game, e.g. 192.168.1.20 or host:port")
+    ap.add_argument("--name", help="pilot name for this run")
+    ap.add_argument("--port", type=int, help="UDP port to host on")
+    ap.add_argument("--exit-after", type=float, default=0.0, help=argparse.SUPPRESS)
+    ap.add_argument("--autopilot", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--fullscreen", action="store_true")
     args = ap.parse_args(argv)
@@ -341,7 +478,30 @@ def main(argv: list[str] | None = None) -> None:
             start.difficulty = args.difficulty
         if args.teams:
             start.mode = TEAMS
-    Game(cfg, seed=args.seed, start=start).run()
+    if args.name:
+        cfg["player_name"] = args.name.upper()[:12]
+    if args.port:
+        cfg["net"]["port"] = args.port
+    game = Game(cfg, seed=args.seed, start=None if (args.host or args.join) else start)
+    if args.host:
+        game.start_host(start or MatchSetup.from_cfg(cfg["match"]))
+    elif args.join:
+        from .net.client import parse_address
+        game.join(parse_address(args.join, cfg["net"]["port"]))
+    if args.autopilot:                  # testing aid: a bot flies "your" ship
+        from .ai.bot import CombatBot
+        pilots = {}
+
+        def auto(dt):
+            p = game.player
+            if p is None or game.state == "title":
+                return ControlState()
+            if p.id not in pilots:
+                pilots.clear()
+                pilots[p.id] = CombatBot(p.id, game.world.rng, "normal")
+            return pilots[p.id].think(game.world, dt)
+        game.input.read = auto
+    game.run(args.exit_after)
 
 
 if __name__ == "__main__":

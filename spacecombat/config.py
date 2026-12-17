@@ -15,6 +15,7 @@ DEFAULTS: dict = {
     # Overrides for the game's pace (arena size, speeds, weapons): see sim/tuning.py.
     "tuning": {},
     "aim_assist": "high",           # "off", "low" or "high": your preference
+    "net": {"port": 47800, "last_address": ""},
     "audio": {"volume": 0.7},
     "player_name": "PLAYER",
     "match": {"mode": "ffa", "bots": 3, "difficulty": "normal", "score_limit": 10,

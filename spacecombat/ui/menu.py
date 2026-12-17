@@ -66,6 +66,9 @@ class Screen:
         """Live info drawn under the items (e.g. joystick axis readout)."""
         return []
 
+    def update(self, dt: float) -> None:
+        """Called every frame while this screen is on top."""
+
     def _fix_selection(self, direction: int) -> None:
         if not self.items or not any(i.selectable for i in self.items):
             return
@@ -108,6 +111,7 @@ class Capture:
     baseline_axes: dict = field(default_factory=dict)
     text: str = ""                  # for "text": what has been typed so far
     max_len: int = 12
+    allowed: str = "-_ "            # extra characters allowed besides letters and digits
 
 
 class MenuStack:
@@ -162,9 +166,11 @@ class MenuStack:
                     cap.baseline_axes[(d.instance_id, k)] = d.axis(k)
         self.capture = cap
 
-    def begin_text(self, prompt: str, initial: str, callback, max_len: int = 12) -> None:
-        """Let the player type a short name (letters, digits, - and _)."""
-        self.capture = Capture(prompt, "text", callback, text=initial, max_len=max_len)
+    def begin_text(self, prompt: str, initial: str, callback, max_len: int = 12,
+                   allowed: str = "-_ ") -> None:
+        """Let the player type a short text (letters, digits and `allowed`)."""
+        self.capture = Capture(prompt, "text", callback, text=initial, max_len=max_len,
+                               allowed=allowed)
 
     def _capture_devices(self, kind: str):
         return [d for d in self.input.devices.values() if d.kind == kind]
@@ -209,7 +215,8 @@ class MenuStack:
                         self._finish_capture(cap.text.strip())
                 elif e.key == pygame.K_BACKSPACE:
                     cap.text = cap.text[:-1]
-                elif e.unicode and (e.unicode.isalnum() or e.unicode in "-_ ") and len(cap.text) < cap.max_len:
+                elif (e.unicode and (e.unicode.isalnum() or e.unicode in cap.allowed)
+                      and len(cap.text) < cap.max_len):
                     cap.text += e.unicode.upper()
             elif self.capture.kind == "key" and e.type == pygame.KEYDOWN:
                 self._finish_capture(e.key)
@@ -251,6 +258,9 @@ class MenuStack:
     def update(self, dt: float) -> None:
         if self.message_time > 0:
             self.message_time -= dt
+        if not self.open:
+            return
+        self.screens[-1].update(dt)
         if not self.open:
             return
         if self.capture:

@@ -35,6 +35,10 @@ class App:
     def settings_changed(self) -> None: ...
     def start_match(self, setup: MatchSetup) -> None: ...
     def to_title(self) -> None: ...
+    def start_host(self, setup: MatchSetup) -> None: ...
+    def join(self, address: tuple) -> None: ...
+    def play_again(self) -> None: ...
+    net_mode: str          # "local", "host" or "client"
 
 
 DIFFICULTY_CHOICES = ["drones", "easy", "normal", "ace"]
@@ -75,8 +79,9 @@ class TitleMenu(Screen):
         a = self.app
         self.items = [
             Item("SINGLE PLAYER", on_select=lambda: self.stack.push(SetupMenu(a))),
-            Item("LAN GAME", value=lambda: "COMING IN PHASE 6",
-                 on_select=lambda: self.stack.notify("LAN PLAY ARRIVES IN PHASE 6")),
+            Item("HOST LAN GAME", on_select=lambda: self.stack.push(HostMenu(a)),
+                 hint="Start a match others on your network can join"),
+            Item("JOIN LAN GAME", on_select=lambda: self.stack.push(JoinMenu(a))),
             Item("PILOT NAME", value=lambda: a.cfg["player_name"],
                  on_select=lambda: self.stack.begin_text("PILOT NAME", a.cfg["player_name"], self.set_name)),
             Item("AIM ASSIST", value=lambda: a.cfg.get("aim_assist", "high").upper(),
@@ -141,11 +146,124 @@ class SetupMenu(Screen):
         ]
 
     def start(self):
-        if self.setup.score_limit == 0 and self.setup.time_limit_min == 0:
-            self.stack.notify("NO SCORE OR TIME LIMIT: END THE MATCH FROM THE PAUSE MENU", 3.0)
         self.app.cfg["match"] = self.setup.to_cfg()
         config.save(self.app.cfg)
         self.app.start_match(self.setup)
+
+
+class HostMenu(SetupMenu):
+    title = "HOST LAN GAME"
+
+    def build(self):
+        super().build()
+        for it in self.items:
+            if it.label in ("OPPONENTS", "BOTS"):
+                it.label = "BOTS"
+                it.hint = "Bots fill the empty seats; each player who joins replaces one"
+        net = self.app.cfg["net"]
+        i = next(k for k, it in enumerate(self.items) if it.spacer)
+        self.items.insert(i, Item("PORT", value=lambda: str(net["port"]),
+                                  on_select=lambda: self.stack.begin_text(
+                                      "UDP PORT", str(net["port"]), self.set_port, 5, allowed=""),
+                                  hint=f"Players join on this port (default {47800})"))
+        for it in self.items:
+            if it.label == "START MATCH":
+                it.label = "START HOSTING"
+
+    def set_port(self, text: str):
+        if text.isdigit() and 1024 <= int(text) <= 65535:
+            self.app.cfg["net"]["port"] = int(text)
+            config.save(self.app.cfg)
+        else:
+            self.stack.notify("PORT MUST BE 1024-65535")
+
+    def start(self):
+        self.app.cfg["match"] = self.setup.to_cfg()
+        config.save(self.app.cfg)
+        self.app.start_host(self.setup)
+
+
+class JoinMenu(Screen):
+    title = "JOIN LAN GAME"
+    subtitle = "SEARCHING YOUR NETWORK..."
+
+    def __init__(self, app: App):
+        super().__init__()
+        self.app = app
+        self.scanner = None
+        self.scan_timer = 0.0
+        try:
+            from ..net.discovery import LanScanner
+            self.scanner = LanScanner()
+        except OSError as e:
+            self.subtitle = f"CAN'T SEARCH THE NETWORK ({e})"
+
+    def build(self):
+        self.items = []
+        games = self.scanner.games() if self.scanner else []
+        for (ip, port), info in games:
+            label = f"{info.get('name', '?')[:12]:<12}  {info.get('mode', '')}"
+            value = f"{info.get('humans', '?')} PILOTS  {info.get('ships', '?')}/{info.get('max', 8)}"
+            self.items.append(Item(label, value=lambda v=value: v,
+                                   on_select=lambda a=(ip, port): self.app.join(a),
+                                   hint=f"{ip}:{port}"))
+        if not games:
+            self.items.append(spacer("NO GAMES FOUND YET"))
+        last = self.app.cfg["net"].get("last_address", "")
+        self.items += [
+            spacer(),
+            Item("ENTER ADDRESS", value=lambda: last,
+                 on_select=lambda: self.stack.begin_text("HOST ADDRESS", last, self.join_typed, 40,
+                                                          allowed=".:-"),
+                 hint="An IP address, optionally with :port (e.g. 192.168.1.20:47800)"),
+            Item("BACK", on_select=self.back),
+        ]
+
+    def join_typed(self, text: str):
+        from ..net.client import parse_address
+        try:
+            addr = parse_address(text.lower(), self.app.cfg["net"]["port"])
+        except ValueError:
+            self.stack.notify("THAT DOESN'T LOOK LIKE AN ADDRESS")
+            return
+        self.app.cfg["net"]["last_address"] = text
+        config.save(self.app.cfg)
+        self.app.join(addr)
+
+    def update(self, dt):
+        if not self.scanner:
+            return
+        self.scan_timer -= dt
+        if self.scan_timer <= 0:
+            self.scan_timer = 1.0
+            self.scanner.scan()
+        if self.scanner.poll():
+            label = self.current().label if self.items else ""
+            self.build()
+            for i, it in enumerate(self.items):
+                if it.label == label:
+                    self.selected = i
+            self._fix_selection(1)
+
+    def on_exit(self):
+        if self.scanner:
+            self.scanner.close()
+            self.scanner = None
+
+
+class ConnectingMenu(Screen):
+    title = "CONNECTING"
+
+    def __init__(self, app: App, address: tuple):
+        super().__init__()
+        self.app = app
+        self.subtitle = f"{address[0]}:{address[1]}"
+
+    def build(self):
+        self.items = [Item("CANCEL", on_select=self.app.to_title)]
+
+    def back(self):
+        self.app.to_title()
 
 
 # --------------------------------------------------------------------------
@@ -157,10 +275,13 @@ class PauseMenu(Screen):
         self.app = app
 
     def build(self):
+        mode = getattr(self.app, "net_mode", "local")
+        self.title = "PAUSED" if mode == "local" else "MENU  (THE GAME KEEPS RUNNING)"
+        end = {"local": "END MATCH", "host": "END GAME FOR EVERYONE", "client": "LEAVE GAME"}[mode]
         self.items = [
             Item("RESUME", on_select=self.stack.close_all),
             Item("CONTROLS", on_select=lambda: self.stack.push(ControlsMenu(self.app))),
-            Item("END MATCH", on_select=self.app.to_title),
+            Item(end, on_select=self.app.to_title),
             Item("QUIT GAME", on_select=self.app.quit),
         ]
 
@@ -181,10 +302,16 @@ class MatchOverMenu(Screen):
         self.subtitle = headline
 
     def build(self):
+        mode = getattr(self.app, "net_mode", "local")
+        if mode == "client":
+            self.items = [spacer("WAITING FOR THE HOST TO START THE NEXT MATCH"),
+                          Item("LEAVE GAME", on_select=self.app.to_title),
+                          Item("QUIT", on_select=self.app.quit)]
+            return
         self.items = [
-            Item("PLAY AGAIN", on_select=lambda: self.app.start_match(
-                MatchSetup.from_cfg(self.app.cfg["match"]))),
-            Item("MAIN MENU", on_select=self.app.to_title),
+            Item("PLAY AGAIN", on_select=self.app.play_again,
+                 hint="Everyone connected plays the next match" if mode == "host" else ""),
+            Item("END GAME" if mode == "host" else "MAIN MENU", on_select=self.app.to_title),
             Item("QUIT", on_select=self.app.quit),
         ]
 

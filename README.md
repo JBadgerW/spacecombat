@@ -89,14 +89,34 @@ at from behind, and break off ("extend") from circling stalemates.
 
 ## The pace of the game
 
-One set of rules for everyone (you, the bots, and later every machine in a
-LAN game). The arena is a 4,000-unit cube and you can see 1,800 units. Ships
+One set of rules for everyone (you, the bots, and every machine in a LAN
+game: the host's rules are sent to everyone who joins). The arena is a 4,000-unit cube and you can see 1,800 units. Ships
 fly at 100-450. Every number lives in `spacecombat/sim/tuning.py`, and you
 can override any of them in `settings.json`:
 
     "tuning": {"arena_size": 5000, "ship": {"max_speed": 500}, "laser": {"hit_radius": 35}}
 
+## LAN games
+
+- **Host LAN Game** sets up a match like Single Player and starts it at once.
+  Bots fill the empty seats; each player who joins takes a bot's place, and a
+  player who leaves is replaced by a bot again. Anyone can join mid-match.
+- **Join LAN Game** lists the games on your network as they answer. You can
+  also type an address (`192.168.1.20`, or `192.168.1.20:47900` for another
+  port).
+- The game uses UDP port 47800 (change it under Host LAN Game). On the host's
+  computer, the firewall must let that port in; LAN discovery also uses 47801.
+- The host runs the real game. Your own ship responds instantly (it's
+  predicted on your machine); everyone else is shown about 0.1 s behind,
+  smoothed.
+- In a LAN game the menu doesn't pause anything. When the host leaves, the
+  game ends for everyone. At the end of a match the host chooses Play Again,
+  and everyone still connected goes into the next match.
+- From the command line: `python -m spacecombat --host` or
+  `python -m spacecombat --join 192.168.1.20` (add `--name ACE` to set the
+  pilot name, which is handy for two copies on one computer).
+
 ## Status
 
-Phases 1-5 of 8 done (engine, input + Controls menu, combat, single player,
-missiles). Next: LAN multiplayer.
+Phases 1-6 of 8 done (engine, input + Controls menu, combat, single player,
+missiles, LAN). Next: polish (phosphor glow, vector font, options menu).
