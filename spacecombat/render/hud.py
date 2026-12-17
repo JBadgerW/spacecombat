@@ -15,6 +15,7 @@ from ..sim.aim import lead_point
 from ..sim.events import Hit, Killed, Respawned
 from ..sim.rules import TEAMS, standings, team_scores
 from .models import PALETTE
+from .vecfont import Font
 
 HUD_GREEN = (80, 255, 120)
 HUD_DIM = (40, 130, 60)
@@ -29,8 +30,8 @@ def scale(color, k):
 
 class Hud:
     def __init__(self):
-        self.font = pygame.font.SysFont("dejavusansmono,monospace", 16)
-        self.big = pygame.font.SysFont("dejavusansmono,monospace", 28, bold=True)
+        self.font = Font(16)
+        self.big = Font(28, bold=True)
         self.toasts: list[list] = []     # [text, seconds left]
         self.feed: list[list] = []       # kill feed [text, seconds left]
         self.damage_flash = 0.0
@@ -268,8 +269,8 @@ class Hud:
         if n < 1e-6:
             dx, dy, n = 0.0, 1.0, 1.0        # dead astern: point down
         dx, dy = dx / n, dy / n
-        r = min(w, h) * 0.42
-        x, y = w / 2 + dx * r, h / 2 + dy * r
+        # On an ellipse that stays clear of the kill feed (top) and radar (bottom).
+        x, y = w / 2 + dx * w * 0.30, h / 2 + dy * h * 0.30
         px, py = -dy, dx
         tip = (x + dx * 14, y + dy * 14)
         pygame.draw.aalines(surf, color, True,

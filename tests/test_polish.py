@@ -1,0 +1,70 @@
+import numpy as np
+import pygame
+
+from spacecombat.render import vecfont
+from spacecombat.render.glow import Glow
+from spacecombat.render.vecfont import STROKES, Font, glyph_bounds_ok
+
+
+def test_glyphs_cover_the_text_the_game_uses():
+    assert glyph_bounds_ok()
+    needed = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;-+/!?()[]%<>='\"_*#|^&")
+    assert needed <= set(STROKES)
+
+
+def test_font_renders_in_both_styles(headless):
+    f = Font(20)
+    try:
+        for style in ("vector", "classic"):
+            vecfont.set_style(style)
+            img = f.render("KILLS 3  shields 76%", True, (80, 255, 120))
+            assert img.get_width() > 100 and img.get_height() > 10
+            assert pygame.surfarray.array_alpha(img).max() > 200 if style == "vector" else True
+    finally:
+        vecfont.set_style("vector")
+
+
+def test_glow_stays_on_the_lines(headless):
+    """The halo is centred on what made it, everywhere on screen."""
+    for size in ((1280, 720), (1920, 1080)):
+        for cx, cy in ((40, 40), (size[0] // 2, size[1] // 2), (size[0] - 40, size[1] - 40)):
+            s = pygame.Surface(size)
+            pygame.draw.rect(s, (255, 255, 255), (cx - 2, cy - 2, 4, 4))
+            before = pygame.surfarray.array_red(s).astype(float)
+            Glow("high").apply(s)
+            d = np.clip(pygame.surfarray.array_red(s).astype(float) - before, 0, None)
+            assert d.sum() > 0
+            xs, ys = np.indices(d.shape)
+            assert abs((d * xs).sum() / d.sum() - (cx - 0.5)) < 1.0
+            assert abs((d * ys).sum() / d.sum() - (cy - 0.5)) < 1.0
+
+
+def test_glow_off_changes_nothing(headless):
+    s = pygame.Surface((320, 200))
+    pygame.draw.line(s, (0, 255, 0), (10, 10), (300, 150))
+    before = pygame.image.tobytes(s, "RGB")
+    Glow("off").apply(s)
+    assert pygame.image.tobytes(s, "RGB") == before
+
+
+def test_options_menu_applies_and_saves(game):
+    from spacecombat import config
+    from spacecombat.ui.menus import OptionsMenu
+    m = OptionsMenu(game)
+    game.menus.push(m)
+    labels = [it.label for it in m.items]
+    def adjust(label, d=1):
+        m.selected = labels.index(label)
+        m.act("right" if d > 0 else "left")
+    adjust("PHOSPHOR GLOW")
+    assert game.glow.level == game.cfg["video"]["glow"] != "low"
+    adjust("LETTERING")
+    assert vecfont.STYLE == "classic"
+    adjust("FIELD OF VIEW")
+    assert game.camera.fov_deg == 80
+    adjust("WINDOW SIZE")
+    assert game.screen.get_size() == (game.cfg["video"]["width"], game.cfg["video"]["height"])
+    assert config.load()["video"]["text"] == "classic"
+    m.selected = labels.index("RESET OPTIONS")
+    m.act("select")
+    assert vecfont.STYLE == "vector" and game.glow.level == "low" and game.camera.fov_deg == 75

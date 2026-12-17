@@ -14,6 +14,8 @@ from typing import Callable
 
 import pygame
 
+from ..render.vecfont import Font
+
 GREEN = (80, 255, 120)
 DIM = (40, 130, 60)
 FAINT = (25, 70, 35)
@@ -121,9 +123,9 @@ class MenuStack:
         self.capture: Capture | None = None
         self.message = ""
         self.message_time = 0.0
-        self.font = pygame.font.SysFont("dejavusansmono,monospace", 20)
-        self.small = pygame.font.SysFont("dejavusansmono,monospace", 14)
-        self.big = pygame.font.SysFont("dejavusansmono,monospace", 36, bold=True)
+        self.font = Font(20)
+        self.small = Font(14)
+        self.big = Font(40, bold=True)
         self.on_close: Callable[[], None] | None = None
 
     @property

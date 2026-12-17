@@ -116,7 +116,22 @@ can override any of them in `settings.json`:
   `python -m spacecombat --join 192.168.1.20` (add `--name ACE` to set the
   pilot name, which is handy for two copies on one computer).
 
+## Options
+
+Options (title screen or the in-game menu) changes things right away:
+
+- **Window size** and **Fullscreen** (fullscreen uses your screen's own
+  resolution; F11 also switches). Resizing the window by dragging is
+  remembered too.
+- **Phosphor glow**: off, low (the default) or high. A soft halo around every
+  line, like a vector monitor. It costs about 6 ms a frame at 1280 x 720; turn
+  it off if the game stutters.
+- **Lettering**: vector (drawn with lines, like the old cabinets) or classic
+  (an ordinary font).
+- **Field of view**, **frame limit** and **volume**.
+
 ## Status
 
-Phases 1-6 of 8 done (engine, input + Controls menu, combat, single player,
-missiles, LAN). Next: polish (phosphor glow, vector font, options menu).
+Phases 1-7 of 8 done (engine, input + Controls menu, combat, single player,
+missiles, LAN, polish). Next: optional match features (reference grid,
+asteroids, power-ups, team bases / capital ships), each a toggle.

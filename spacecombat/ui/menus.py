@@ -33,6 +33,9 @@ class App:
     def resume(self) -> None: ...
     def quit(self) -> None: ...
     def settings_changed(self) -> None: ...
+    def video_changed(self) -> None: ...
+    def desktop_size(self) -> tuple[int, int]: ...
+    sounds: object
     def start_match(self, setup: MatchSetup) -> None: ...
     def to_title(self) -> None: ...
     def start_host(self, setup: MatchSetup) -> None: ...
@@ -88,6 +91,8 @@ class TitleMenu(Screen):
                  on_adjust=lambda d: self.set_assist(d),
                  hint="Lasers fired close to an enemy bend onto it. Takes effect next match"),
             Item("CONTROLS", on_select=lambda: self.stack.push(ControlsMenu(a))),
+            Item("OPTIONS", on_select=lambda: self.stack.push(OptionsMenu(a)),
+                 hint="Screen, glow, lettering and sound"),
             Item("QUIT", on_select=a.quit),
         ]
 
@@ -281,6 +286,7 @@ class PauseMenu(Screen):
         self.items = [
             Item("RESUME", on_select=self.stack.close_all),
             Item("CONTROLS", on_select=lambda: self.stack.push(ControlsMenu(self.app))),
+            Item("OPTIONS", on_select=lambda: self.stack.push(OptionsMenu(self.app))),
             Item(end, on_select=self.app.to_title),
             Item("QUIT GAME", on_select=self.app.quit),
         ]
@@ -323,6 +329,94 @@ class MatchOverMenu(Screen):
 
 
 # --------------------------------------------------------------------------
+RESOLUTIONS = [(1024, 576), (1280, 720), (1366, 768), (1600, 900), (1920, 1080),
+               (2560, 1440), (3840, 2160)]
+FPS_CHOICES = [30, 60, 75, 120, 144, 165, 240, 0]
+
+
+class OptionsMenu(Screen):
+    title = "OPTIONS"
+
+    def __init__(self, app: App):
+        super().__init__()
+        self.app = app
+
+    def resolutions(self) -> list[tuple[int, int]]:
+        desk = self.app.desktop_size()
+        out = [r for r in RESOLUTIONS if r[0] <= desk[0] and r[1] <= desk[1]] or [RESOLUTIONS[0]]
+        cur = (self.v["width"], self.v["height"])
+        for extra in (desk, cur):
+            if extra not in out:
+                out.append(extra)
+        return sorted(out)
+
+    @property
+    def v(self) -> dict:
+        return self.app.cfg["video"]
+
+    def build(self):
+        v, au = self.v, self.app.cfg["audio"]
+        self.items = [
+            Item("WINDOW SIZE", value=lambda: f"{v['width']} x {v['height']}",
+                 on_adjust=self.set_resolution,
+                 hint="Fullscreen always uses your screen's own resolution"),
+            Item("FULLSCREEN", value=lambda: "ON" if v["fullscreen"] else "OFF",
+                 on_adjust=lambda d: self.toggle("fullscreen"), hint="F11 also switches"),
+            Item("PHOSPHOR GLOW", value=lambda: v["glow"].upper(),
+                 on_adjust=lambda d: self.choose("glow", ["off", "low", "high"], d),
+                 hint="A soft halo around the lines, like a vector monitor (costs a few ms a frame)"),
+            Item("LETTERING", value=lambda: v["text"].upper(),
+                 on_adjust=lambda d: self.choose("text", ["vector", "classic"], d),
+                 hint="Vector: drawn with lines like the old cabinets. Classic: an ordinary font"),
+            Item("FIELD OF VIEW", value=lambda: f"{v['fov']} DEG",
+                 on_adjust=lambda d: self.step("fov", d * 5, 55, 110)),
+            Item("FRAME LIMIT", value=lambda: f"{v['max_fps']} FPS" if v["max_fps"] else "NONE",
+                 on_adjust=lambda d: self.choose("max_fps", FPS_CHOICES, d)),
+            Item("VOLUME", value=lambda: f"{round(au['volume'] * 100)}%",
+                 on_adjust=self.set_volume),
+            spacer(),
+            Item("RESET OPTIONS", on_select=self.reset),
+            Item("BACK", on_select=self.back),
+        ]
+
+    def changed(self):
+        config.save(self.app.cfg)
+        self.app.video_changed()
+
+    def set_resolution(self, d: int):
+        res = self.resolutions()
+        cur = (self.v["width"], self.v["height"])
+        i = res.index(cur) if cur in res else 0
+        self.v["width"], self.v["height"] = res[(i + d) % len(res)]
+        self.changed()
+
+    def toggle(self, key: str):
+        self.v[key] = not self.v[key]
+        self.changed()
+
+    def choose(self, key: str, choices: list, d: int):
+        self.v[key] = cycle(choices, self.v[key], d)
+        self.changed()
+
+    def step(self, key: str, delta, lo, hi):
+        self.v[key] = max(lo, min(hi, self.v[key] + delta))
+        self.changed()
+
+    def set_volume(self, d: int):
+        au = self.app.cfg["audio"]
+        au["volume"] = round(max(0.0, min(1.0, au["volume"] + d * 0.1)), 2)
+        config.save(self.app.cfg)
+        self.app.sounds.volume = au["volume"]
+        self.app.sounds.play("blip")
+
+    def reset(self):
+        config.reset_section(self.app.cfg, "video")
+        config.reset_section(self.app.cfg, "audio")
+        self.app.sounds.volume = self.app.cfg["audio"]["volume"]
+        self.changed()
+        self.stack.notify("OPTIONS RESET")
+
+
 class ControlsMenu(Screen):
     title = "CONTROLS"
 

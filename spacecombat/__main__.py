@@ -27,6 +27,8 @@ from .input.controls import ControlState
 from .math3d import lerp_rotation, look_rotation
 from .render.camera import Camera
 from .render.effects import Effects
+from .render import vecfont
+from .render.glow import Glow
 from .render.hud import Hud
 from .render.models import DART, MISSILE_MODEL, PALETTE
 from .render.starfield import NearStars, SkyStars
@@ -52,6 +54,10 @@ class Game:
         v = cfg["video"]
         pygame.init()
         pygame.display.set_caption("Space Combat")
+        info = pygame.display.Info()
+        self._desktop = (info.current_w, info.current_h)
+        vecfont.set_style(v["text"])
+        self.glow = Glow(v["glow"])
         self.fullscreen = bool(v["fullscreen"])
         self.windowed_size = (v["width"], v["height"])
         self.screen = self._make_screen()
@@ -246,8 +252,25 @@ class Game:
         return pygame.display.set_mode(self.windowed_size, pygame.RESIZABLE)
 
     def toggle_fullscreen(self):
-        self.fullscreen = not self.fullscreen
-        self.screen = self._make_screen()
+        self.cfg["video"]["fullscreen"] = not self.fullscreen
+        config.save(self.cfg)
+        self.video_changed()
+
+    def desktop_size(self) -> tuple[int, int]:
+        sizes = pygame.display.get_desktop_sizes() if hasattr(pygame.display, "get_desktop_sizes") else []
+        return tuple(sizes[0]) if sizes else self._desktop
+
+    def video_changed(self) -> None:
+        """Apply the video options (called by the Options menu)."""
+        v = self.cfg["video"]
+        vecfont.set_style(v["text"])
+        self.glow.level = v["glow"]
+        self.camera.fov_deg = v["fov"]
+        size = (v["width"], v["height"])
+        if bool(v["fullscreen"]) != self.fullscreen or (not self.fullscreen and size != self.windowed_size):
+            self.fullscreen = bool(v["fullscreen"])
+            self.windowed_size = size
+            self.screen = self._make_screen()
         self.camera.resize(*self.screen.get_size())
 
     def handle_events(self):
@@ -274,6 +297,9 @@ class Game:
                     self.chase_view = not self.chase_view
             if e.type == pygame.VIDEORESIZE and not self.fullscreen:
                 self.camera.resize(*self.screen.get_size())
+                self.windowed_size = self.screen.get_size()
+                self.cfg["video"]["width"], self.cfg["video"]["height"] = self.windowed_size
+                config.save(self.cfg)
 
     def scoreboard_held(self) -> bool:
         return self.state == PLAYING and not self.menus.open and pygame.key.get_pressed()[pygame.K_F1]
@@ -376,6 +402,7 @@ class Game:
             w, h = surf.get_size()
             self.hud.text(surf, "PAUSED", (w // 2, h // 3), big=True, center=True)
         self.menus.draw(surf)
+        self.glow.apply(surf)
         pygame.display.flip()
 
     def draw_lasers(self, surf, alpha: float):
@@ -435,11 +462,10 @@ class Game:
                 f"me={me} time={w.time:.1f} ships=[{ships}]")
 
     def run(self, exit_after: float = 0.0):
-        max_fps = self.cfg["video"]["max_fps"]
         elapsed = 0.0
         try:
             while self.running:
-                dt = self.clock.tick(max_fps) / 1000.0
+                dt = self.clock.tick(self.cfg["video"]["max_fps"]) / 1000.0
                 self.frame(dt)
                 elapsed += dt
                 if exit_after and elapsed >= exit_after:
