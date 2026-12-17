@@ -12,11 +12,11 @@ import numpy as np
 from ..input.controls import ControlState
 from ..math3d import random_rotation
 from .arena import Arena
-from .collision import spheres_overlap
+from .collision import segments_hit_sphere, spheres_overlap
 from .rules import MatchRules, check_end
-from .events import Hit, Killed, LaserFired, Respawned
+from .events import Hit, Killed, LaserFired, MissileFired, MissileGone, Respawned
 from .ship import Ship
-from .weapons import LASER, LaserBank
+from .weapons import LASER, MISSILE, LaserBank, Missile, turn_toward
 
 TICK_RATE = 60
 DT = 1.0 / TICK_RATE
@@ -38,6 +38,8 @@ class World:
         self.view_range = self.arena.size * view_range_fraction
         self.ships: dict[int, Ship] = {}
         self.lasers = LaserBank()
+        self.missiles: list[Missile] = []
+        self._next_missile = 1
         self.time = 0.0
         self.tick = 0
         self._next_id = 1
@@ -144,6 +146,9 @@ class World:
         ship.ang_vel[:] = 0.0
         ship.fire_cooldown = 0.0
         ship.target_id = 0
+        ship.missiles = MISSILE.carried
+        ship.missile_cooldown = 0.0
+        ship.lock_progress = 0.0
         ship.snap()
         events.append(Respawned(ship.id))
 
@@ -156,6 +161,74 @@ class World:
         self.lasers.add(pos, vel, ship.id, ship.team)
         ship.fire_cooldown = LASER.cooldown
         events.append(LaserFired(ship.id, pos))
+
+    # ---- missiles ----------------------------------------------------------
+    def _update_lock(self, ship: Ship, dt: float, prev_target: int) -> None:
+        """Build a lock while the target stays in the cone; lose it if it leaves."""
+        target = self.ships.get(ship.target_id)
+        if target is None or not target.alive or ship.target_id != prev_target:
+            ship.lock_progress = 0.0
+            return
+        rel = self.arena.delta(ship.pos, target.pos)
+        dist = float(np.linalg.norm(rel))
+        if dist < 1e-6 or dist > MISSILE.lock_range:
+            ship.lock_progress = 0.0
+            return
+        angle = math.acos(max(-1.0, min(1.0, float(rel @ ship.forward) / dist)))
+        cone = MISSILE.keep_cone if ship.lock_progress >= 1.0 else MISSILE.lock_cone
+        if angle <= cone:
+            ship.lock_progress = min(1.0, ship.lock_progress + dt / MISSILE.lock_time)
+        else:
+            ship.lock_progress = 0.0
+
+    def _launch_missile(self, ship: Ship, events: list) -> None:
+        pos = self.arena.wrap(ship.pos + ship.R[1] * -4.0 + ship.forward * 8.0)
+        self.missiles.append(Missile(self._next_missile, ship.id, ship.team, ship.target_id, pos,
+                                     ship.forward.copy(), ship.speed + MISSILE.launch_boost))
+        self._next_missile += 1
+        ship.missiles -= 1
+        ship.missile_cooldown = MISSILE.cooldown
+        events.append(MissileFired(ship.id, ship.target_id, pos))
+
+    def _step_missiles(self, dt: float, events: list) -> None:
+        from .aim import lead_point
+        survivors = []
+        for m in self.missiles:
+            m.age += dt
+            if m.age >= MISSILE.life:
+                events.append(MissileGone(m.pos.copy()))
+                continue
+            m.speed = min(MISSILE.max_speed, m.speed + MISSILE.accel * dt)
+            target = self.ships.get(m.target_id)
+            if target is not None and target.alive:
+                rel = self.arena.delta(m.pos, target.pos)
+                aim = lead_point(rel, target.velocity, m.speed)
+                n = float(np.linalg.norm(aim))
+                if n > 1e-6:
+                    m.dir = turn_toward(m.dir, aim / n, MISSILE.turn_rate * dt)
+            move = m.dir * m.speed * dt
+            hit_ship, hit_t = None, 2.0
+            if m.age >= MISSILE.arm_time:
+                for s in self.ships.values():
+                    if not s.alive or s.id == m.owner or (m.team and s.team == m.team):
+                        continue
+                    hit, t = segments_hit_sphere(self.arena, m.pos[None, :], move[None, :], s.pos,
+                                                 s.spec.radius + MISSILE.fuse)
+                    if hit[0] and t[0] < hit_t:
+                        hit_ship, hit_t = s, float(t[0])
+            if hit_ship is not None:
+                hp = self.arena.wrap(m.pos + move * hit_t)
+                self.damage(hit_ship, MISSILE.damage, m.owner, hp, "missile", events)
+                continue
+            m.pos = self.arena.wrap(m.pos + move)
+            survivors.append(m)
+        self.missiles = survivors
+        for s in self.ships.values():
+            s.incoming = 0
+        for m in self.missiles:
+            t = self.ships.get(m.target_id)
+            if t is not None:
+                t.incoming += 1
 
     def step(self, inputs: dict[int, ControlState], dt: float = DT) -> list:
         """Advance one tick and return the events that happened.
@@ -176,8 +249,16 @@ class World:
                     self.respawn(ship, events)
                 continue
             ctl = inputs.get(ship.id, idle)
+            prev_target = ship.target_id
             self._update_target(ship, ctl)
             ship.step(ctl, dt, self.arena)
+            self._update_lock(ship, dt, prev_target)
+            ship.missile_cooldown = max(0.0, ship.missile_cooldown - dt)
+            launch = ctl.missile and not ship.missile_held
+            ship.missile_held = ctl.missile
+            if (launch and ship.lock_progress >= 1.0 and ship.missiles > 0
+                    and ship.missile_cooldown <= 0):
+                self._launch_missile(ship, events)
 
             ship.fire_cooldown = max(0.0, ship.fire_cooldown - dt)
             ship.invulnerable = max(0.0, ship.invulnerable - dt)
@@ -189,6 +270,7 @@ class World:
 
         for owner, target, pos in self.lasers.step(dt, self.arena, ships):
             self.damage(target, LASER.damage, owner, pos, "laser", events)
+        self._step_missiles(dt, events)
 
         self._ram_checks(ships, dt, events)
 

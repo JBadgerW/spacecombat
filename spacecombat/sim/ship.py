@@ -58,6 +58,12 @@ class Ship:
     last_hit_time: float = -99.0
     kills: int = 0
     deaths: int = 0
+    # Missiles
+    missiles: int = 4
+    missile_cooldown: float = 0.0
+    missile_held: bool = False     # for edge-detecting the missile button
+    lock_progress: float = 0.0     # 0..1; 1 = locked on target_id
+    incoming: int = 0              # missiles currently homing on this ship
 
     def __post_init__(self):
         self.shields = self.spec.max_shields

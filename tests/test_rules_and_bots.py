@@ -79,3 +79,11 @@ def test_bot_match_produces_kills_and_few_rams():
     kills = [e for e in ev if isinstance(e, Killed)]
     assert len(kills) >= 2
     assert sum(k.kind == "ram" for k in kills) <= len(kills) // 2
+
+
+def test_bots_fire_missiles_and_score_with_them():
+    from spacecombat.sim.events import Hit, MissileFired
+    w, _, bots = build_match(MatchSetup(bots=6, difficulty="ace", score_limit=0), None, seed=11)
+    ev = run_headless(w, bots, 120)
+    assert sum(isinstance(e, MissileFired) for e in ev) >= 3
+    assert any(isinstance(e, Hit) and e.kind == "missile" for e in ev)

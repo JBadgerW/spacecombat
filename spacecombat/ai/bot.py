@@ -18,6 +18,9 @@ How a CombatBot flies:
     actually hitting it.
   * If it gets stuck circling an enemy at close range, it "extends": runs
     straight out at full throttle, then turns back in for a fresh pass.
+  * Missiles: it launches now and then while it holds a lock. When a missile
+    is chasing it, it runs at full throttle and breaks hard once the missile
+    is within its dodge distance (aces break early, which usually works).
 """
 from __future__ import annotations
 
@@ -41,15 +44,17 @@ class Difficulty:
     fire_range: float      # units
     evade: float           # chance per look of jinking when someone is on its tail
     burst: float           # seconds of trigger before a short pause (0 = no pauses)
+    missile_rate: float    # launches per second (on average) while it has a lock
+    dodge_dist: float      # breaks hard when an incoming missile is this close
 
 
 DIFFICULTIES = {
     "easy": Difficulty("EASY", reaction=0.32, aim_error=0.07, gain=0.55, fire_cone=0.10,
-                       fire_range=1500, evade=0.15, burst=0.6),
+                       fire_range=1500, evade=0.15, burst=0.6, missile_rate=0.3, dodge_dist=250),
     "normal": Difficulty("NORMAL", reaction=0.16, aim_error=0.035, gain=0.8, fire_cone=0.06,
-                         fire_range=2000, evade=0.45, burst=1.2),
+                         fire_range=2000, evade=0.45, burst=1.2, missile_rate=0.6, dodge_dist=550),
     "ace": Difficulty("ACE", reaction=0.06, aim_error=0.012, gain=1.0, fire_cone=0.035,
-                      fire_range=2300, evade=0.85, burst=0.0),
+                      fire_range=2300, evade=0.85, burst=0.0, missile_rate=1.0, dodge_dist=900),
 }
 
 CALLSIGNS = ["VIPER", "RAVEN", "NOVA", "KESTREL", "ZEPHYR", "COMET", "TALON", "ORBIT",
@@ -100,6 +105,8 @@ class CombatBot:
         self.pause = 0.0
         self.turning = 0.0          # seconds spent in a close turning fight
         self.extending = 0.0
+        self.want_missile = False
+        self.breaking = 0.0
 
     # ---- perception -------------------------------------------------------
     def _threat(self, world, ship):
@@ -140,6 +147,10 @@ class CombatBot:
         else:
             self.seen_pos = None
         under_fire = ship.since_hit < 1.5
+        if (target is not None and ship.lock_progress >= 1.0 and ship.missiles > 0
+                and float(np.linalg.norm(world.arena.delta(ship.pos, target.pos))) > 500
+                and self.rng.random() < sk.missile_rate * sk.reaction):
+            self.want_missile = True
         if (self.evading <= 0 and under_fire and self._threat(world, ship) is not None
                 and self.rng.random() < sk.evade):
             self.evading = float(self.rng.uniform(0.8, 1.8))
@@ -181,6 +192,18 @@ class CombatBot:
                     p, y, r = steer_toward(ship, ship.forward * 0.3 + away, 1.0)
                     return ControlState(pitch=p, yaw=y, roll=r, throttle=1.0,
                                         select_target=self.target_id)
+
+        # Missile defence: run, then break hard when it gets close.
+        running = False
+        if ship.incoming:
+            near = min((float(np.linalg.norm(arena.delta(m.pos, ship.pos)))
+                        for m in world.missiles if m.target_id == ship.id), default=1e9)
+            if near < sk.dodge_dist:
+                self.breaking = 1.2
+            running = True
+        if self.breaking > 0:
+            self.breaking -= dt
+            return ControlState(pitch=1.0, throttle=1.0, select_target=self.target_id)
 
         if self.evading > 0:
             self.evading -= dt
@@ -240,8 +263,11 @@ class CombatBot:
                 if self.trigger_time > sk.burst:
                     self.trigger_time = 0.0
                     self.pause = float(self.rng.uniform(0.3, 0.8))
+        if running:
+            throttle = 1.0
+        missile, self.want_missile = self.want_missile, False
         return ControlState(pitch=pitch, yaw=yaw, roll=roll, throttle=throttle, fire=fire,
-                            select_target=self.target_id)
+                            missile=missile, select_target=self.target_id)
 
 
 class WanderBot:

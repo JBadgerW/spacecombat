@@ -61,6 +61,19 @@ def make_waves(seed: int = 9) -> dict[str, np.ndarray]:
     # Target change: tiny blip.
     s = _sweep(1200, 1250, 0.035, "sine")
     w["blip"] = s * _env(len(s), 0.05, 1.0) * 0.25
+    # Missile launch: rising whoosh.
+    n = int(RATE * 0.7)
+    s = _noise(n, rng, 12) * np.linspace(0.3, 1.0, n) + _sweep(200, 700, 0.7, "saw") * 0.25
+    w["launch"] = s * _env(n, 0.05, 1.4) * 0.6
+    # Locking: short beep (repeated faster as the lock builds).
+    s = _sweep(880, 880, 0.05, "sine")
+    w["lock_beep"] = s * _env(len(s), 0.05, 0.5) * 0.35
+    # Locked: steady high tone (repeated while the lock holds).
+    s = _sweep(1320, 1320, 0.30, "sine")
+    w["lock_tone"] = s * _env(len(s), 0.02, 0.15) * 0.25
+    # Incoming missile: two-tone warble.
+    s = np.concatenate([_sweep(700, 700, 0.12, "square"), _sweep(520, 520, 0.12, "square")])
+    w["alarm"] = s * _env(len(s), 0.02, 0.3) * 0.3
     return w
 
 

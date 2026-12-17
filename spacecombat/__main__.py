@@ -19,11 +19,11 @@ from .audio.director import AudioDirector
 from .audio.synth import Sounds
 from .input.manager import InputManager
 from .match import MatchSetup, build_match
-from .math3d import lerp_rotation
+from .math3d import lerp_rotation, look_rotation
 from .render.camera import Camera
 from .render.effects import Effects
 from .render.hud import Hud
-from .render.models import DART, PALETTE
+from .render.models import DART, MISSILE_MODEL, PALETTE
 from .render.starfield import NearStars, SkyStars
 from .render.wire import WireRenderer
 from .sim.events import Killed
@@ -222,6 +222,8 @@ class Game:
         self.effects.handle(events, world.ships)
         self.hud.handle(events, world, self.player.id if self.player else 0)
         self.audio.handle(events, world, viewer)
+        if self.state == PLAYING and not self.menus.open:
+            self.audio.update(self.frame_dt, viewer)
         self.effects.update(self.frame_dt)
         self.hud.update(self.frame_dt)
 
@@ -243,6 +245,7 @@ class Game:
             color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
             self.wire.draw_model(surf, DART, pos, R, color)
         self.draw_lasers(surf, alpha)
+        self.draw_missiles(surf, alpha)
         self.effects.draw(surf, self.wire)
 
         if self.state == TITLE:
@@ -275,6 +278,21 @@ class Game:
         colors = [tuple(min(255, c + 90) for c in PALETTE[self.world.ships[o].color])
                   if o in self.world.ships else (255, 255, 255) for o in lz.owner.tolist()]
         self.wire.draw_segments(surf, centers, half, colors)
+
+    def draw_missiles(self, surf, alpha: float):
+        arena = self.world.arena
+        trails = getattr(self, "_trail_last", {})
+        now = {}
+        for m in self.world.missiles:
+            pos = arena.wrap(m.pos - m.velocity * DT * (1.0 - alpha))
+            owner = self.world.ships.get(m.owner)
+            color = PALETTE[owner.color] if owner else (255, 255, 255)
+            self.wire.draw_model(surf, MISSILE_MODEL, pos, look_rotation(m.dir), color)
+            tail = arena.wrap(pos - m.dir * 7)
+            if m.id in trails and self.sim_running():
+                self.effects.trail(tail, trails[m.id])
+            now[m.id] = tail
+        self._trail_last = now
 
     # ---- main loop --------------------------------------------------------
     def frame(self, dt: float) -> None:

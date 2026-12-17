@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..sim.arena import Arena
-from ..sim.events import Hit, Killed
+from ..sim.events import Hit, Killed, MissileGone
 from .models import DART, PALETTE
 from .wire import WireRenderer
 
@@ -85,7 +85,9 @@ class Effects:
                 color = PALETTE[ship.color] if ship else WHITE
                 self.explode(e.pos, e.R, e.vel, color)
             elif isinstance(e, Hit):
-                self.sparks(e.pos, 6 if e.kind == "laser" else 14)
+                self.sparks(e.pos, {"laser": 6, "ram": 14, "missile": 30}.get(e.kind, 8))
+            elif isinstance(e, MissileGone):
+                self.sparks(e.pos, 10)
 
     def explode(self, pos, R, vel, color) -> None:
         """Break the ship's wireframe into tumbling segments plus a white burst."""
@@ -112,6 +114,12 @@ class Effects:
         self.debris.add(np.repeat(np.asarray(pos, float)[None, :], count, axis=0), dirs * 4,
                         dirs * rng.uniform(80, 260, (count, 1)), np.zeros(count), dirs,
                         rng.uniform(0.15, 0.4, size=count), (255, 240, 180))
+
+    def trail(self, pos, prev_pos) -> None:
+        """One exhaust-trail segment from prev_pos to pos (call every frame)."""
+        half = self.arena.delta(prev_pos, pos) / 2
+        self.debris.add(self.arena.wrap(prev_pos + half)[None, :], half[None, :], np.zeros((1, 3)),
+                        np.zeros(1), np.array([[0.0, 0.0, 1.0]]), np.array([0.7]), (255, 170, 70))
 
     def update(self, dt: float) -> None:
         self.debris.update(dt, self.arena)

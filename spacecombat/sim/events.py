@@ -35,3 +35,16 @@ class Killed:
 @dataclass
 class Respawned:
     ship_id: int
+
+
+@dataclass
+class MissileFired:
+    ship_id: int
+    target_id: int
+    pos: np.ndarray
+
+
+@dataclass
+class MissileGone:
+    """A missile ran out of fuel (hits are reported as Hit events)."""
+    pos: np.ndarray

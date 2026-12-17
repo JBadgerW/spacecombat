@@ -14,7 +14,7 @@ import pygame
 from ..sim.aim import lead_point
 from ..sim.events import Hit, Killed, Respawned
 from ..sim.rules import TEAMS, standings, team_scores
-from ..sim.weapons import LASER
+from ..sim.weapons import LASER, MISSILE
 from .models import PALETTE
 
 HUD_GREEN = (80, 255, 120)
@@ -114,6 +114,9 @@ class Hud:
                       HUD_GREEN, center=True)
         elif player.invulnerable > 0:
             self.text(surf, "SPAWN SHIELD", (cx, cy + 60), WARN, center=True)
+
+        if player.alive and player.incoming:
+            self._incoming_warning(surf, world, player, w)
 
         if self.damage_flash > 0:
             k = self.damage_flash / 0.35
@@ -225,12 +228,38 @@ class Hud:
             self._brackets(surf, int(x), int(y), size, col, is_target)
             if is_target:
                 self.text(surf, f"{ship.name} {dist:4.0f}", (int(x) + size + 6, int(y) - size), col)
+                self._lock_marker(surf, int(x), int(y), size, player.lock_progress)
                 lead = lead_point(rel, ship.velocity, LASER.speed + player.speed)
                 lc = camera.to_camera((lead + cam_off)[None, :])[0]
                 if lc[2] > camera.near:
                     lx, ly = camera.project(lc[None, :])[0]
                     pts = [(lx, ly - 6), (lx + 6, ly), (lx, ly + 6), (lx - 6, ly)]
                     pygame.draw.aalines(surf, col, True, pts)
+
+    def _lock_marker(self, surf, x, y, size, progress):
+        """A diamond that closes in on the target while locking; red when locked."""
+        if progress <= 0:
+            return
+        if progress >= 1.0:
+            r = size + 8
+            col = DANGER
+            self.text(surf, "LOCK", (x, y + size + 16), DANGER, center=True)
+        else:
+            r = int(size + 8 + (1.0 - progress) * 3 * size)
+            col = WARN
+        pts = [(x, y - r), (x + r, y), (x, y + r), (x - r, y)]
+        pygame.draw.lines(surf, col, True, pts, 2 if progress >= 1.0 else 1)
+
+    def _incoming_warning(self, surf, world, player, w):
+        nearest = min((float(np.linalg.norm(world.arena.delta(m.pos, player.pos)))
+                       for m in world.missiles if m.target_id == player.id), default=None)
+        if nearest is None:
+            return
+        # Flash faster as it gets closer.
+        rate = 3 + 12 * max(0.0, 1 - nearest / 2000)
+        if int(world.time * rate) % 2 == 0:
+            self.text(surf, "MISSILE", (w // 2, 120), DANGER, big=True, center=True)
+        self.text(surf, f"{nearest:4.0f}", (w // 2, 146), DANGER, center=True)
 
     def _edge_arrow(self, surf, c, camera, color):
         """Arrow at the edge of the screen pointing the way to turn."""
@@ -248,7 +277,7 @@ class Hud:
                             [tip, (x + px * 9, y + py * 9), (x - px * 9, y - py * 9)])
 
     def _target_info(self, surf, ship, dist, w, h):
-        x, y = w - 260, h - 150
+        x, y = w - 260, h - 190
         col = PALETTE[ship.color]
         self.text(surf, f"TGT {ship.name}", (x, y), col)
         self.text(surf, f"RNG {dist:5.0f}", (x, y + 18), HUD_DIM)
@@ -264,6 +293,16 @@ class Hud:
         pygame.draw.rect(surf, HUD_GREEN, (bx + 3, by + bh - fill, 8, fill))
         self.text(surf, "THR", (bx - 4, by + bh + 6), HUD_DIM)
         self.text(surf, f"SPD {player.speed:4.0f}", (bx + 24, by + bh - 16))
+
+        # Missiles (above the shields)
+        mx, my = w - 260, h - 112
+        self.text(surf, "MSL", (mx, my), HUD_DIM)
+        for i in range(MISSILE.carried):
+            box = (mx + 40 + i * 16, my + 3, 10, 12)
+            if i < player.missiles:
+                pygame.draw.rect(surf, HUD_GREEN, box)
+            else:
+                pygame.draw.rect(surf, HUD_FAINT, box, 1)
 
         # Shields (bottom right)
         frac = max(0.0, player.shields / player.spec.max_shields)
@@ -317,3 +356,13 @@ class Hud:
                 pygame.draw.rect(surf, col, (bx - 3, by - 3, 7, 7), 1)
             else:
                 pygame.draw.circle(surf, col, (bx, by), 2)
+        for m in world.missiles:
+            rel = world.arena.delta(ppos, m.pos)
+            dist = float(np.linalg.norm(rel))
+            if dist < 1e-6 or dist > camera.view_range:
+                continue
+            c = camera.to_camera(rel[None, :])[0] / dist
+            x = fx if c[2] >= 0 else rx
+            col = DANGER if m.target_id == player.id else (230, 230, 230)
+            pygame.draw.line(surf, col, (int(x + c[0] * (r - 3)) - 1, int(y0 - c[1] * (r - 3))),
+                             (int(x + c[0] * (r - 3)) + 1, int(y0 - c[1] * (r - 3))))

@@ -49,6 +49,20 @@ DART = Model.build(
     ],
 )
 
+# Missile: a slim body with four tail fins.
+MISSILE_MODEL = Model.build(
+    "missile",
+    verts=[
+        (0, 0, 7),                                         # 0 nose
+        (1.2, 0, 3), (0, 1.2, 3), (-1.2, 0, 3), (0, -1.2, 3),          # 1-4 front ring
+        (1.2, 0, -5), (0, 1.2, -5), (-1.2, 0, -5), (0, -1.2, -5),      # 5-8 tail ring
+        (3.5, 0, -6), (0, 3.5, -6), (-3.5, 0, -6), (0, -3.5, -6),      # 9-12 fin tips
+    ],
+    edges=[(0, 1), (0, 2), (0, 3), (0, 4), (1, 2), (2, 3), (3, 4), (4, 1),
+           (1, 5), (2, 6), (3, 7), (4, 8),
+           (5, 9), (6, 10), (7, 11), (8, 12), (9, 1), (10, 2), (11, 3), (12, 4)],
+)
+
 # A simple octahedron "beacon", handy for markers and debug.
 BEACON = Model.build(
     "beacon",

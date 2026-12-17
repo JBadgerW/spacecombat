@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..sim.events import Hit, Killed, LaserFired, Respawned
+from ..sim.events import Hit, Killed, LaserFired, MissileFired, MissileGone, Respawned
 from .synth import Sounds
 
 
@@ -12,6 +12,8 @@ class AudioDirector:
         self.sounds = sounds
         self.master = 1.0
         self._last_target = 0
+        self._lock_timer = 0.0
+        self._alarm_timer = 0.0
 
     def _spatial(self, world, listener, pos) -> tuple[float, float]:
         rel = world.arena.delta(listener.pos, np.asarray(pos, float))
@@ -43,8 +45,36 @@ class AudioDirector:
                 else:
                     v, p = self._spatial(world, player, e.pos)
                     self._play("explosion", max(v, 0.15), p)
+            elif isinstance(e, MissileFired):
+                if e.ship_id == player.id:
+                    self._play("launch", 0.8)
+                else:
+                    v, p = self._spatial(world, player, e.pos)
+                    self._play("launch", 0.5 * v, p)
+            elif isinstance(e, MissileGone):
+                v, p = self._spatial(world, player, e.pos)
+                self._play("hit", 0.4 * v, p)
             elif isinstance(e, Respawned) and e.ship_id == player.id:
                 self._play("respawn", 0.7)
         if player.alive and player.target_id != self._last_target and player.target_id:
             self._play("blip")
         self._last_target = player.target_id
+
+    def update(self, dt: float, player) -> None:
+        """Repeating cues: lock-on beeps/tone and the incoming-missile alarm."""
+        self._lock_timer -= dt
+        self._alarm_timer -= dt
+        if not player.alive:
+            return
+        p = player.lock_progress
+        if p >= 1.0 and player.missiles > 0:
+            if self._lock_timer <= 0:
+                self._play("lock_tone", 0.8)
+                self._lock_timer = 0.3
+        elif p > 0.0:
+            if self._lock_timer <= 0:
+                self._play("lock_beep", 0.8)
+                self._lock_timer = 0.06 + 0.3 * (1.0 - p)
+        if player.incoming and self._alarm_timer <= 0:
+            self._play("alarm", 1.0)
+            self._alarm_timer = 0.3

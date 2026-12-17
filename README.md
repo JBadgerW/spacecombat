@@ -25,7 +25,7 @@ combine. Change anything in the game (Esc -> Controls); changes are saved to
 | Roll | Q / E | (or set left/right to roll) | right stick X | X axis |
 | Throttle | Shift / Ctrl, = / - | wheel | right stick Y | throttle lever (axis 2) |
 | Fire lasers | Space | left button | right trigger, A | button 0 |
-| Fire missile (phase 5) | F | right button | left trigger, B | button 1 |
+| Fire missile | F | right button | left trigger, B | button 1 |
 | Next target | Tab | middle button | right bumper, Y | button 2 |
 | Pause menu | Esc | | Start | |
 
@@ -68,7 +68,22 @@ Bots fly with the same controls and rules as you: they bank and pull onto
 the lead point, slow down to turn tighter, avoid collisions, jink when shot
 at from behind, and break off ("extend") from circling stalemates.
 
+## Missiles
+
+- You carry 4 (restocked when you respawn). Keep your target within about
+  12 deg of the nose for 1 second to lock: a diamond closes in with rising
+  beeps, then turns red with a steady tone. Press missile to launch.
+- Missiles fly faster than any ship (850) but turn slowly, run 5 seconds and
+  do 45 damage (two hits don't quite kill a fresh ship).
+- **Dodging:** when you hear the alarm and see MISSILE, go to full throttle
+  and break hard (pull up) while it is still far off. In testing, breaking
+  at 900 units escapes about 80% of the time; at 150 units, almost never;
+  a slow ship that does nothing is always hit. Incoming missiles show red on
+  the radar.
+- Bots launch when they hold a lock, and dodge too: aces break early, easy
+  bots late.
+
 ## Status
 
-Phases 1-4 of 8 done (engine, input + Controls menu, combat, single player).
-Next: homing missiles with lock-on.
+Phases 1-5 of 8 done (engine, input + Controls menu, combat, single player,
+missiles). Next: LAN multiplayer.

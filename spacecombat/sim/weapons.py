@@ -78,3 +78,63 @@ class LaserBank:
         self.life -= dt
         self._keep((self.life > 0) & (best_ship < 0))
         return hits
+
+
+# ---------------------------------------------------------------------------
+# Homing missiles
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class MissileSpec:
+    carried: int = 4              # missiles per life (restocked on respawn)
+    lock_time: float = 1.0        # seconds the target must stay in the lock cone
+    lock_cone: float = 0.21       # radians (~12 deg) to build a lock
+    keep_cone: float = 0.35       # radians (~20 deg) to keep a finished lock
+    lock_range: float = 2600.0
+    cooldown: float = 0.8         # seconds between launches
+    launch_boost: float = 150.0   # starts at the ship's speed plus this ...
+    accel: float = 1400.0         # ... and accelerates (units/s^2) ...
+    max_speed: float = 850.0      # ... up to this: faster than any ship, but
+    turn_rate: float = 1.2        # it turns slowly. A target at full throttle
+                                  # that breaks hard while the missile is still
+                                  # far off usually escapes; a slow or late one
+                                  # doesn't.
+    life: float = 5.0             # seconds of fuel
+    arm_time: float = 0.25        # can't hit anything right after launch
+    damage: float = 45.0          # two hits leave a fresh ship alive: lasers still matter
+    fuse: float = 4.0             # proximity fuse: added to the ship's radius
+    length: float = 9.0
+
+
+MISSILE = MissileSpec()
+
+
+@dataclass
+class Missile:
+    id: int
+    owner: int
+    team: int
+    target_id: int
+    pos: np.ndarray
+    dir: np.ndarray               # unit heading
+    speed: float
+    age: float = 0.0
+
+    @property
+    def velocity(self) -> np.ndarray:
+        return self.dir * self.speed
+
+
+def turn_toward(current: np.ndarray, desired: np.ndarray, max_angle: float) -> np.ndarray:
+    """Rotate unit vector `current` toward unit vector `desired` by at most max_angle."""
+    cos = float(np.clip(current @ desired, -1.0, 1.0))
+    angle = float(np.arccos(cos))
+    if angle <= max_angle or angle < 1e-9:
+        return desired
+    axis = desired - current * cos          # perpendicular component, toward desired
+    n = float(np.linalg.norm(axis))
+    if n < 1e-9:                            # exactly opposite: pick any perpendicular
+        axis = np.cross(current, [0.0, 0.0, 1.0] if abs(current[2]) < 0.9 else [1.0, 0.0, 0.0])
+        n = float(np.linalg.norm(axis))
+    axis /= n
+    out = current * np.cos(max_angle) + axis * np.sin(max_angle)
+    return out / np.linalg.norm(out)
