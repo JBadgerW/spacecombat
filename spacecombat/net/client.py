@@ -133,10 +133,8 @@ class ClientSession:
 
     # ---- match setup ------------------------------------------------------
     def _load_match(self, info: dict) -> None:
-        r = info["rules"]
         tuning = Tuning.from_overrides(info["tuning"])
-        self.world = World(seed=0, rules=MatchRules(r["mode"], int(r["score_limit"]),
-                                                    float(r["time_limit"])), tuning=tuning)
+        self.world = World(seed=0, rules=MatchRules.from_dict(info["rules"]), tuning=tuning)
         self.bot_ids = set()
         self.own_id = 0
         self._apply_roster(info["roster"])
@@ -149,11 +147,13 @@ class ClientSession:
     def _apply_roster(self, roster: list) -> None:
         w = self.world
         present = set()
-        for sid, name, team, color, token in roster:
+        for entry in roster:
+            sid, name, team, color, token = entry[:5]
+            kind = str(entry[5]) if len(entry) > 5 else "fighter"
             sid = int(sid)
             present.add(sid)
             if sid not in w.ships:
-                w.add_ship(str(name), team=int(team), color=int(color), ship_id=sid)
+                w.add_ship(str(name), team=int(team), color=int(color), ship_id=sid, kind=kind)
             if int(token) == self.token:
                 self.own_id = sid
             if int(token) == -1:

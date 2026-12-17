@@ -77,6 +77,25 @@ Bots fly with the same controls and rules as you: they bank and pull onto
 the lead point, slow down to turn tighter, avoid collisions, jink when shot
 at from behind, and break off ("extend") from circling stalemates.
 
+## Capital ships (team option)
+
+Turn on **Capital Ships** in a team match (Single Player or Host LAN Game).
+Each team gets a carrier: a 520-unit wireframe warship that cruises slowly
+in a straight line, half an arena away from the other one.
+
+- **Destroy the enemy carrier to win**, whatever the score. The score limit
+  still applies too, so set it to NONE for a pure carrier battle.
+- Its hull has 2,500 points and is armoured: a laser bolt does only 3 damage,
+  a missile its full 45. Missiles are your anti-ship weapon.
+- Four turrets (two above, two below) shoot at enemy fighters within about
+  1,100 units. Turret kills don't count toward the score.
+- You launch, and respawn, alongside your own carrier.
+- Flying into a carrier's hull destroys your fighter.
+- About a third of the bots are raiders that go after the enemy carrier; the
+  rest mostly dogfight.
+- Top left: both carriers' hull gauges. You're warned when yours is under
+  attack. On the radar a carrier is a bar.
+
 ## Missiles
 
 - You carry 4 (restocked when you respawn). Keep your target within about
@@ -138,5 +157,5 @@ Options (title screen or the in-game menu) changes things right away:
 ## Status
 
 Phases 1-7 of 8 done (engine, input + Controls menu, combat, single player,
-missiles, LAN, polish). Next: optional match features (reference grid,
-asteroids, power-ups, team bases / capital ships), each a toggle.
+missiles, LAN, polish). Phase 8, optional match features: capital ships
+done; next power-ups, then asteroids, then a reference grid.

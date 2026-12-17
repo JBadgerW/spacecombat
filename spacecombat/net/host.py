@@ -71,7 +71,7 @@ class HostSession:
         """Start hosting this match (also used for every new match)."""
         self.world, self.bots, self.setup = world, bots, setup
         self.host_ship_id = host_ship_id
-        self.target_ships = len(world.ships)
+        self.target_ships = len(world.fighters())
         for p in self.players.values():           # bring everyone into the new match
             ship = self._seat(p.name, p.aim_assist)
             p.ship_id = ship.id if ship else 0
@@ -80,8 +80,7 @@ class HostSession:
 
     def match_info(self) -> dict:
         w = self.world
-        r = w.rules
-        return {"rules": {"mode": r.mode, "score_limit": r.score_limit, "time_limit": r.time_limit},
+        return {"rules": w.rules.to_dict(),
                 "tuning": w.tuning.to_dict(), "roster": self.roster(), "host": self.host_name}
 
     def roster(self) -> list:
@@ -91,14 +90,14 @@ class HostSession:
         for s in self.world.ships.values():
             token = (HOST_TOKEN if s.id == self.host_ship_id else
                      BOT_TOKEN if s.id in bot_ids else tokens.get(s.id, BOT_TOKEN))
-            out.append([s.id, s.name, s.team, s.color, token])
+            out.append([s.id, s.name, s.team, s.color, token, s.kind])
         return out
 
     def describe(self) -> dict:
         humans = 1 + len(self.players)
         mode = "TEAMS" if self.setup and self.setup.mode == "team" else "FREE-FOR-ALL"
         return {"name": self.host_name, "port": self.port, "mode": mode, "humans": humans,
-                "ships": len(self.world.ships) if self.world else 0, "max": MAX_SHIPS,
+                "ships": len(self.world.fighters()) if self.world else 0, "max": MAX_SHIPS,
                 "version": P.VERSION}
 
     def _unique_name(self, name: str) -> str:
@@ -115,7 +114,7 @@ class HostSession:
     def _seat(self, name: str, aim_assist: float):
         """Put a human in the match, making room by removing a bot if needed."""
         w = self.world
-        if len(w.ships) >= MAX_SHIPS and not remove_bot(w, self.bots, self.setup):
+        if len(w.fighters()) >= MAX_SHIPS and not remove_bot(w, self.bots, self.setup):
             return None
         ship = place_ship(w, self.setup, self._unique_name(name))
         ship.aim_assist = aim_assist
@@ -209,7 +208,7 @@ class HostSession:
         self.messages.append(f"{p.name} {why}")
         if self.world is not None and p.ship_id in self.world.ships:
             self.world.remove_ship(p.ship_id)
-            if len(self.world.ships) < self.target_ships:
+            if len(self.world.fighters()) < self.target_ships:
                 add_bot(self.world, self.bots, self.setup)
             self._log_roster()
 

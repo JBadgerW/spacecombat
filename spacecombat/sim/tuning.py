@@ -18,12 +18,18 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass, field
 
+from .capital import CapitalSpec
 from .ship import ShipSpec
 from .weapons import LaserSpec, MissileSpec
 
 # Aim assist: bolts fired this close (radians) to an enemy's lead point are
 # steered onto it. A per-player preference, not part of the shared rules.
 AIM_ASSIST = {"off": 0.0, "low": 0.045, "high": 0.09}
+
+
+def _tupleize(v):
+    """JSON lists -> tuples (the specs are frozen, so they hold tuples)."""
+    return tuple(_tupleize(x) for x in v) if isinstance(v, list) else v
 
 
 @dataclass(frozen=True)
@@ -33,6 +39,7 @@ class Tuning:
     ship: ShipSpec = field(default_factory=ShipSpec)
     laser: LaserSpec = field(default_factory=LaserSpec)
     missile: MissileSpec = field(default_factory=MissileSpec)
+    capital: CapitalSpec = field(default_factory=CapitalSpec)
 
     @property
     def view_range(self) -> float:
@@ -46,14 +53,13 @@ class Tuning:
             return base
         changes = {}
         for key, value in over.items():
-            if key in ("ship", "laser", "missile") and isinstance(value, dict):
+            if key in ("ship", "laser", "missile", "capital") and isinstance(value, dict):
                 spec = getattr(base, key)
                 known = {f.name for f in dataclasses.fields(spec)}
                 bad = set(value) - known
                 if bad:
                     print(f"warning: unknown tuning.{key} settings ignored: {sorted(bad)}")
-                fixed = {k: (tuple(map(tuple, v)) if isinstance(v, list) else v)
-                         for k, v in value.items() if k in known}
+                fixed = {k: _tupleize(v) for k, v in value.items() if k in known}
                 changes[key] = dataclasses.replace(spec, **fixed)
             elif key in ("arena_size", "view_range_fraction"):
                 changes[key] = float(value)

@@ -19,6 +19,11 @@ class MatchSetup:
     score_limit: int = 10
     time_limit_min: int = 0         # 0 = none
     player_team: int = 1            # team mode only: 1 red, 2 blue
+    capitals: bool = False          # team mode only: each team defends a capital ship
+
+    @property
+    def has_capitals(self) -> bool:
+        return self.mode == TEAMS and self.capitals
 
     @staticmethod
     def from_cfg(d: dict) -> "MatchSetup":
@@ -32,8 +37,12 @@ class MatchSetup:
 def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | None = None,
                 seed: int | None = None, aim_assist: float = 0.0):
     """Returns (world, player_ship_or_None, bots). player_name None = bots only (demo)."""
-    rules = MatchRules(setup.mode, setup.score_limit, setup.time_limit_min * 60.0)
+    rules = MatchRules(setup.mode, setup.score_limit, setup.time_limit_min * 60.0,
+                       capitals=setup.has_capitals)
     world = World(seed=seed, rules=rules, tuning=tuning)
+    if setup.has_capitals:
+        for team in (1, 2):
+            world.add_capital(team)
     n_bots = max(0, min(setup.bots, MAX_SHIPS - (1 if player_name else 0)))
 
     player = None
@@ -51,7 +60,7 @@ def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | Non
 
 def team_counts(world) -> dict[int, int]:
     counts = {1: 0, 2: 0}
-    for s in world.ships.values():
+    for s in world.fighters():
         if s.team in counts:
             counts[s.team] += 1
     return counts

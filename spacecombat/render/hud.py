@@ -37,6 +37,7 @@ class Hud:
         self.panel = CockpitPanel()
         self.panel_top = None            # y of the instrument panel's top, when it's shown
         self.clock = 0.0
+        self.carrier_alert = -99.0       # when we last warned that your carrier is under attack
         self.toasts: list[list] = []     # [text, seconds left]
         self.feed: list[list] = []       # kill feed [text, seconds left]
         self.damage_flash = 0.0
@@ -52,6 +53,12 @@ class Hud:
         ships = world.ships
         for e in events:
             if isinstance(e, Hit):
+                victim = ships.get(e.target_id)
+                me = ships.get(player_id)
+                if (victim is not None and victim.is_capital and me is not None and me.team
+                        and victim.team == me.team and self.clock - self.carrier_alert > 15):
+                    self.carrier_alert = self.clock
+                    self.toast("YOUR CARRIER IS UNDER ATTACK", 3.0)
                 if e.target_id == player_id:
                     self.damage_flash = 0.35
                 elif e.attacker_id == player_id:
@@ -171,6 +178,21 @@ class Hud:
             left = max(0.0, rules.time_limit - world.time)
             status += f"      {int(left) // 60}:{int(left) % 60:02d}"
         self.text(surf, status, (cx, 30), HUD_GREEN, center=True)
+        if rules.capitals:
+            self._carrier_gauges(surf, world)
+
+    def _carrier_gauges(self, surf, world):
+        """Top left, under kills/deaths: each team's capital ship's hull."""
+        for i, team in enumerate((1, 2)):
+            cap = world.capital_of(team)
+            if cap is None:
+                continue
+            frac = max(0.0, cap.shields / cap.spec.max_shields) if cap.alive else 0.0
+            col = PALETTE[cap.color]
+            y = 48 + 20 * i
+            self.text(surf, cap.name if cap.alive else f"{cap.name} LOST", (20, y), scale(col, 0.8))
+            pygame.draw.rect(surf, scale(col, 0.5), (180, y + 3, 120, 9), 1)
+            pygame.draw.rect(surf, col, (182, y + 5, int(116 * frac), 5))
 
     def draw_scoreboard(self, surf, lines: list[str]):
         w, h = surf.get_size()
@@ -239,7 +261,10 @@ class Hud:
                 if is_target:
                     self._edge_arrow(surf, c, camera, PALETTE[ship.color])
                 continue
-            size = int(max(10, min(80, camera.focal * ship.spec.radius / c[2] * 1.3)))
+            if ship.is_capital:
+                size = int(max(14, min(220, camera.focal * world.tuning.capital.length * 0.4 / c[2])))
+            else:
+                size = int(max(10, min(80, camera.focal * ship.spec.radius / c[2] * 1.3)))
             col = PALETTE[ship.color] if is_target else scale(PALETTE[ship.color], 0.5)
             self._brackets(surf, int(x), int(y), size, col, is_target)
             if is_target:
@@ -367,7 +392,11 @@ class Hud:
                 col = scale(col, 0.6)
             if dist > camera.view_range:
                 col = scale(col, 0.45)
-            if ship.id == player.target_id:
+            if ship.is_capital:                       # a bar: the big ship
+                pygame.draw.rect(surf, col, (bx - 5, by - 2, 11, 5))
+                if ship.id == player.target_id:
+                    pygame.draw.rect(surf, col, (bx - 8, by - 5, 17, 11), 1)
+            elif ship.id == player.target_id:
                 pygame.draw.rect(surf, col, (bx - 3, by - 3, 7, 7), 1)
             else:
                 pygame.draw.circle(surf, col, (bx, by), 2)

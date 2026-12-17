@@ -9,7 +9,7 @@ import numpy as np
 
 from ..sim.arena import Arena
 from ..sim.events import Hit, Killed, MissileGone
-from .models import DART, PALETTE
+from .models import CAPITAL, DART, PALETTE
 from .wire import WireRenderer
 
 WHITE = (255, 255, 255)
@@ -83,24 +83,36 @@ class Effects:
             if isinstance(e, Killed):
                 ship = ships.get(e.victim_id)
                 color = PALETTE[ship.color] if ship else WHITE
-                self.explode(e.pos, e.R, e.vel, color)
+                if ship is not None and ship.is_capital:
+                    self.explode_capital(e.pos, e.R, color)
+                else:
+                    self.explode(e.pos, e.R, e.vel, color)
             elif isinstance(e, Hit):
                 self.sparks(e.pos, {"laser": 6, "ram": 14, "missile": 30}.get(e.kind, 8))
             elif isinstance(e, MissileGone):
                 self.sparks(e.pos, 10)
 
-    def explode(self, pos, R, vel, color) -> None:
+    def explode_capital(self, pos, R, color) -> None:
+        """A capital ship breaking up: its hull flies apart, with blasts along its length."""
+        pos = np.asarray(pos, float)
+        self.explode(pos, R, np.zeros(3), color, model=CAPITAL, spread=(20, 90), life=(4.0, 7.0))
+        for z in np.linspace(-220, 220, 6):
+            p = self.arena.wrap(pos + R[2] * z + self.rng.normal(size=3) * 25)
+            self.explode(p, R, np.zeros(3), color)
+            self.rings.append([p, 0.0, 1.6, color])
+
+    def explode(self, pos, R, vel, color, model=DART, spread=(40, 160), life=(1.8, 3.2)) -> None:
         """Break the ship's wireframe into tumbling segments plus a white burst."""
         rng = self.rng
-        a = DART.verts[DART.edges[:, 0]] @ R
-        b = DART.verts[DART.edges[:, 1]] @ R
+        a = model.verts[model.edges[:, 0]] @ R
+        b = model.verts[model.edges[:, 1]] @ R
         mid = (a + b) / 2
         n = len(mid)
         out = mid / np.maximum(np.linalg.norm(mid, axis=1, keepdims=True), 1e-6)
-        speed = rng.uniform(40, 160, size=(n, 1))
+        speed = rng.uniform(*spread, size=(n, 1))
         self.debris.add(self.arena.wrap(pos + mid), (b - a) / 2, vel * 0.35 + out * speed,
-                        rng.uniform(-6, 6, size=n), _unit_rows(rng, n),
-                        rng.uniform(1.8, 3.2, size=n), color)
+                        rng.uniform(-6, 6, size=n) * (40 / spread[0]) ** 0.5, _unit_rows(rng, n),
+                        rng.uniform(*life, size=n), color)
         m = 40
         dirs = _unit_rows(rng, m)
         self.debris.add(np.repeat(pos[None, :], m, axis=0), dirs * rng.uniform(2, 8, (m, 1)),

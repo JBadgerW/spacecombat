@@ -44,6 +44,7 @@ class Ship:
     ang_vel: np.ndarray = field(default_factory=lambda: np.zeros(3))  # pitch, yaw, roll rates
     sector: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=int))
     aim_assist: float = 0.0        # radians; the pilot's preference (bots use 0)
+    kind: str = "fighter"          # "fighter" or "capital" (see capital.py)
 
     # Combat state
     alive: bool = True
@@ -65,6 +66,7 @@ class Ship:
     missile_held: bool = False     # for edge-detecting the missile button
     lock_progress: float = 0.0     # 0..1; 1 = locked on target_id
     incoming: int = 0              # missiles currently homing on this ship
+    turret_cd: list = field(default_factory=list)   # capital ships: per-turret cooldowns
 
     def __post_init__(self):
         self.shields = self.spec.max_shields
@@ -74,6 +76,10 @@ class Ship:
         """Make the previous pose equal the current one (no interpolation streak)."""
         self.prev_pos = self.pos.copy()
         self.prev_R = self.R.copy()
+
+    @property
+    def is_capital(self) -> bool:
+        return self.kind == "capital"
 
     @property
     def speed(self) -> float:

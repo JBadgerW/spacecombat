@@ -31,7 +31,7 @@ from .render.effects import Effects
 from .render import vecfont
 from .render.glow import Glow
 from .render.hud import Hud
-from .render.models import DART, MISSILE_MODEL, PALETTE
+from .render.models import CAPITAL, DART, MISSILE_MODEL, PALETTE
 from .render.starfield import NearStars, SkyStars
 from .render.wire import WireRenderer
 from .sim.events import Killed
@@ -397,7 +397,7 @@ class Game:
                 continue                                     # spawn shield blink
             pos, R = poses[ship.id]
             color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
-            self.wire.draw_model(surf, DART, pos, R, color)
+            self.wire.draw_model(surf, CAPITAL if ship.is_capital else DART, pos, R, color)
         self.draw_lasers(surf, alpha)
         self.draw_missiles(surf, alpha)
         self.effects.draw(surf, self.wire)

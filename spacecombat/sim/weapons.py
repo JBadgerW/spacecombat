@@ -50,11 +50,13 @@ class LaserBank:
         self.life, self.owner, self.team = self.life[mask], self.owner[mask], self.team[mask]
 
     def step(self, dt: float, arena: Arena, ships,
-             hit_radius: float = LASER.hit_radius) -> list[tuple[int, object, np.ndarray]]:
+             hit_radius: float = LASER.hit_radius, spheres=None) -> list[tuple[int, object, np.ndarray]]:
         """Move every bolt; return hits as (owner_id, ship, hit_position).
 
         Bolts never hit their owner, and never hit teammates (team != 0).
         Each bolt hits at most one ship: the first one along its path.
+        `spheres(ship)` gives a ship's hit volume as (centres (k,3), radius);
+        by default it's one sphere of `hit_radius` at the ship's position.
         """
         n = len(self)
         if n == 0:
@@ -64,7 +66,22 @@ class LaserBank:
         best_ship = np.full(n, -1)
         ship_list = [s for s in ships if s.alive]
         for i, s in enumerate(ship_list):
-            hit, t = segments_hit_sphere(arena, self.pos, moves, s.pos, hit_radius)
+            centers, radius = spheres(s) if spheres else (s.pos[None, :], hit_radius)
+            if len(centers) == 1:
+                hit, t = segments_hit_sphere(arena, self.pos, moves, centers[0], radius)
+            else:
+                # Long hull: only bolts that reach its bounding sphere test each part.
+                bound = float(np.linalg.norm(arena.delta(s.pos, centers), axis=1).max()) + radius
+                near, _ = segments_hit_sphere(arena, self.pos, moves, s.pos, bound)
+                hit = np.zeros(n, dtype=bool)
+                t = np.full(n, np.inf)
+                idx = np.nonzero(near)[0]
+                if len(idx):
+                    for c in centers:
+                        h, tc = segments_hit_sphere(arena, self.pos[idx], moves[idx], c, radius)
+                        closer = h & (tc < t[idx])
+                        t[idx[closer]] = tc[closer]
+                        hit[idx[h]] = True
             hit &= self.owner != s.id
             if s.team:
                 hit &= self.team != s.team

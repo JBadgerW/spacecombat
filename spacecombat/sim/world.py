@@ -11,9 +11,11 @@ import numpy as np
 
 from ..input.controls import ControlState
 from ..math3d import random_rotation
+from .aim import lead_point
 from .arena import Arena
+from .capital import hull_centers
 from .collision import segments_hit_sphere, spheres_overlap
-from .rules import MatchRules, check_end
+from .rules import TEAM_COLORS, TEAM_NAMES, MatchRules, check_end, fighters
 from .events import Hit, Killed, LaserFired, MissileFired, MissileGone, Respawned
 from .ship import Ship
 from .tuning import Tuning
@@ -49,21 +51,55 @@ class World:
         self.tick = 0
         self._next_id = 1
         self._ram_cooldowns: dict[tuple[int, int], float] = {}
+        self._hull_cache: dict[int, tuple] = {}      # capital id -> (tick, pos, centres)
 
     # ---- ships ----------------------------------------------------------
     def add_ship(self, name: str, team: int = 0, color: int = 0,
                  pos: np.ndarray | None = None, R: np.ndarray | None = None,
-                 ship_id: int | None = None) -> Ship:
+                 ship_id: int | None = None, kind: str = "fighter") -> Ship:
         if ship_id is None:
             ship_id = self._next_id
         self._next_id = max(self._next_id, ship_id) + 1
-        ship = Ship(
-            id=ship_id, name=name, team=team, color=color, spec=self.tuning.ship,
-            pos=self.spawn_point() if pos is None else np.asarray(pos, float),
-            R=random_rotation(self.rng) if R is None else np.asarray(R, float),
-        )
+        spec = self.tuning.capital.ship_spec() if kind == "capital" else self.tuning.ship
+        ship = Ship(id=ship_id, name=name, team=team, color=color, spec=spec, kind=kind)
+        if kind == "capital":
+            ship.turret_cd = [0.0] * len(self.tuning.capital.turrets)
+        spawn_pos, spawn_R = self._spawn_pose(ship)
+        ship.pos = spawn_pos if pos is None else np.asarray(pos, float)
+        ship.R = spawn_R if R is None else np.asarray(R, float)
+        ship.snap()
         self.ships[ship.id] = ship
         return ship
+
+    def add_capital(self, team: int) -> Ship:
+        """A team's capital ship. Red's and Blue's sit half an arena apart and
+        cruise in opposite directions, so they never meet."""
+        L = self.arena.size
+        x = 0.25 * L if team == 1 else 0.75 * L
+        heading = 1.0 if team == 1 else -1.0
+        fwd = np.array([0.0, 0.0, heading])
+        R = np.array([np.cross(np.array([0.0, 1.0, 0.0]), fwd), [0.0, 1.0, 0.0], fwd])
+        return self.add_ship(f"{TEAM_NAMES[team]} CARRIER", team=team, color=TEAM_COLORS[team],
+                             pos=np.array([x, 0.5 * L, 0.5 * L]), R=R, kind="capital")
+
+    def capital_of(self, team: int) -> Ship | None:
+        for s in self.ships.values():
+            if s.is_capital and s.team == team:
+                return s
+        return None
+
+    def fighters(self) -> list[Ship]:
+        return fighters(self)
+
+    def hit_spheres(self, ship: Ship, fighter_radius: float):
+        """A ship's hit volume: (centres (k,3), radius)."""
+        if ship.is_capital:
+            cached = self._hull_cache.get(ship.id)
+            if cached is None or cached[0] != self.tick or not np.array_equal(cached[1], ship.pos):
+                cached = (self.tick, ship.pos.copy(), hull_centers(ship, self.tuning.capital, self.arena))
+                self._hull_cache[ship.id] = cached
+            return cached[2], self.tuning.capital.hull_radius
+        return ship.pos[None, :], fighter_radius
 
     def remove_ship(self, ship_id: int) -> None:
         """Take a ship out of the match (a player left, or a bot made room)."""
@@ -81,6 +117,18 @@ class World:
 
     def enemies_of(self, ship: Ship) -> list[Ship]:
         return [s for s in self.ships.values() if s.alive and self.is_enemy(ship, s)]
+
+    def _spawn_pose(self, ship: Ship) -> tuple[np.ndarray, np.ndarray]:
+        """Where a ship (re)appears: beside its team's capital ship if it has
+        one (flying the same way), otherwise far from enemies."""
+        base = self.capital_of(ship.team) if ship.team and not ship.is_capital else None
+        if base is not None and base.alive:
+            lo, hi = self.tuning.capital.spawn_side
+            side = float(self.rng.choice([-1.0, 1.0]))
+            off = (base.R[0] * side * self.rng.uniform(lo, hi) + base.R[1] * self.rng.uniform(-150, 150)
+                   + base.R[2] * self.rng.uniform(-200, 200))
+            return self.arena.wrap(base.pos + off), base.R.copy()
+        return self.spawn_point(ship), random_rotation(self.rng)
 
     def spawn_point(self, for_ship: Ship | None = None) -> np.ndarray:
         """A random point, chosen to be as far as possible from enemies."""
@@ -149,14 +197,15 @@ class World:
         ship.respawn_timer = RESPAWN_TIME
         ship.deaths += 1
         killer = self.ships.get(killer_id)
-        if killer is not None and killer is not ship:
+        # Kills count for pilots only: not turret kills, and not the capital ship itself
+        # (destroying that wins the match instead).
+        if killer is not None and killer is not ship and not killer.is_capital and not ship.is_capital:
             killer.kills += 1
         events.append(Killed(ship.id, killer_id, ship.pos.copy(), ship.R.copy(), ship.velocity, kind))
         ship.snap()
 
     def respawn(self, ship: Ship, events: list) -> None:
-        ship.pos = self.spawn_point(ship)
-        ship.R = random_rotation(self.rng)
+        ship.pos, ship.R = self._spawn_pose(ship)
         ship.alive = True
         ship.shields = ship.spec.max_shields
         ship.invulnerable = SPAWN_PROTECTION
@@ -175,7 +224,6 @@ class World:
     def _assisted_aim(self, ship: Ship, muzzle_pos: np.ndarray, shot_speed: float) -> np.ndarray:
         """Bolt direction: straight ahead, or onto an enemy's lead point if it is
         within the pilot's aim-assist cone (the closest such enemy wins)."""
-        from .aim import lead_point
         best, best_angle = ship.forward, ship.aim_assist
         if ship.aim_assist <= 0:
             return best
@@ -234,7 +282,6 @@ class World:
         events.append(MissileFired(ship.id, ship.target_id, pos))
 
     def _step_missiles(self, dt: float, events: list) -> None:
-        from .aim import lead_point
         survivors = []
         for m in self.missiles:
             m.age += dt
@@ -255,10 +302,12 @@ class World:
                 for s in self.ships.values():
                     if not s.alive or s.id == m.owner or (m.team and s.team == m.team):
                         continue
-                    hit, t = segments_hit_sphere(self.arena, m.pos[None, :], move[None, :], s.pos,
-                                                 s.spec.radius + self.tuning.missile.fuse)
-                    if hit[0] and t[0] < hit_t:
-                        hit_ship, hit_t = s, float(t[0])
+                    centers, radius = self.hit_spheres(s, s.spec.radius)
+                    for c in centers:
+                        hit, t = segments_hit_sphere(self.arena, m.pos[None, :], move[None, :], c,
+                                                     radius + self.tuning.missile.fuse)
+                        if hit[0] and t[0] < hit_t:
+                            hit_ship, hit_t = s, float(t[0])
             if hit_ship is not None:
                 hp = self.arena.wrap(m.pos + move * hit_t)
                 self.damage(hit_ship, self.tuning.missile.damage, m.owner, hp, "missile", events)
@@ -285,6 +334,13 @@ class World:
         ships = list(self.ships.values())
 
         for ship in ships:
+            if ship.is_capital:
+                if ship.alive:
+                    ship.step(idle, dt, self.arena)
+                    self._turrets(ship, dt, events)
+                else:
+                    ship.snap()
+                continue
             if not ship.alive:
                 ship.snap()
                 ship.respawn_timer -= dt
@@ -312,8 +368,14 @@ class World:
                 self._fire(ship, events)
 
         laser = self.tuning.laser
-        for owner, target, pos in self.lasers.step(dt, self.arena, ships, laser.hit_radius):
-            self.damage(target, laser.damage, owner, pos, "laser", events)
+        turret_damage = self.tuning.capital.turret_damage
+        for owner, target, pos in self.lasers.step(dt, self.arena, ships, laser.hit_radius,
+                                                   lambda s: self.hit_spheres(s, laser.hit_radius)):
+            shooter = self.ships.get(owner)
+            amount = turret_damage if shooter is not None and shooter.is_capital else laser.damage
+            if target.is_capital:
+                amount *= self.tuning.capital.laser_armor
+            self.damage(target, amount, owner, pos, "laser", events)
         self._step_missiles(dt, events)
 
         self._ram_checks(ships, dt, events)
@@ -326,6 +388,55 @@ class World:
             events.append(over)
         return events
 
+    def _turrets(self, cap: Ship, dt: float, events: list) -> None:
+        """Each turret shoots at the nearest enemy fighter it can see."""
+        spec = self.tuning.capital
+        for i, mount in enumerate(spec.turrets):
+            cap.turret_cd[i] -= dt
+            if cap.turret_cd[i] > 0:
+                continue
+            mount = np.asarray(mount, float)
+            tpos = self.arena.wrap(cap.pos + mount @ cap.R)
+            up = cap.R[1] * (1.0 if mount[1] >= 0 else -1.0)
+            best, best_d = None, spec.turret_range
+            for e in self.enemies_of(cap):
+                if e.is_capital:
+                    continue
+                rel = self.arena.delta(tpos, e.pos)
+                d = float(np.linalg.norm(rel))
+                if d < best_d and float(rel @ up) > -0.15 * d:     # the hull blocks the rest
+                    best, best_d = (e, rel), d
+            if best is None:
+                cap.turret_cd[i] = 0.2
+                continue
+            e, rel = best
+            aim = lead_point(rel, e.velocity, spec.turret_bolt_speed)
+            aim = aim / max(float(np.linalg.norm(aim)), 1e-9) + self.rng.normal(size=3) * spec.turret_error
+            vel = aim / float(np.linalg.norm(aim)) * spec.turret_bolt_speed
+            self.lasers.add(tpos, vel, cap.id, cap.team, spec.turret_range / spec.turret_bolt_speed + 0.05)
+            events.append(LaserFired(cap.id, tpos, vel))
+            cap.turret_cd[i] = spec.turret_cooldown * float(self.rng.uniform(0.8, 1.2))
+
+    def _ram_capital(self, ship: Ship, cap: Ship, events: list) -> None:
+        """A fighter flying into a capital ship's hull."""
+        spec = self.tuning.capital
+        reach = spec.length / 2 + spec.hull_radius + ship.spec.radius
+        if not spheres_overlap(self.arena, ship.pos, ship.spec.radius, cap.pos, reach - ship.spec.radius):
+            return
+        centers, radius = self.hit_spheres(cap, 0.0)
+        d = np.linalg.norm(self.arena.delta(ship.pos, centers), axis=1)
+        k = int(np.argmin(d))
+        if d[k] > radius + ship.spec.radius:
+            return
+        key = (min(ship.id, cap.id), max(ship.id, cap.id))
+        if key in self._ram_cooldowns:
+            return
+        self._ram_cooldowns[key] = RAM_COOLDOWN
+        hp = self.arena.wrap(centers[k] + self.arena.delta(centers[k], ship.pos) * (radius / max(d[k], 1e-6)))
+        self.damage(ship, spec.ram_damage, cap.id, hp, "ram", events)
+        if self.is_enemy(ship, cap):
+            self.damage(cap, RAM_DAMAGE, ship.id, hp, "ram", events)
+
     def _ram_checks(self, ships: list[Ship], dt: float, events: list) -> None:
         for key in list(self._ram_cooldowns):
             self._ram_cooldowns[key] -= dt
@@ -334,6 +445,11 @@ class World:
         alive = [s for s in ships if s.alive]
         for i, a in enumerate(alive):
             for b in alive[i + 1:]:
+                if a.is_capital or b.is_capital:
+                    if not (a.is_capital and b.is_capital):
+                        fighter, cap = (b, a) if a.is_capital else (a, b)
+                        self._ram_capital(fighter, cap, events)
+                    continue
                 key = (a.id, b.id)
                 if key in self._ram_cooldowns:
                     continue

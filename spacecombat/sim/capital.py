@@ -1,0 +1,61 @@
+"""Capital ships: each team's base in a Capital Ships match.
+
+A capital ship is a Ship with kind "capital": it cruises slowly in a straight
+line, can't turn, has a big hull instead of shields (no recharge), and four
+turrets that shoot at enemy fighters. Its team's fighters launch and respawn
+alongside it. Destroying the enemy's capital ship wins the match.
+
+For hits, the long hull is a chain of spheres along its axis, so the same
+swept sphere tests that work for fighters work here.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import cache
+
+import numpy as np
+
+from .ship import ShipSpec
+
+
+@dataclass(frozen=True)
+class CapitalSpec:
+    length: float = 520.0
+    hull_radius: float = 50.0        # radius of each sphere in the hull chain
+    hull: float = 2500.0             # hit points
+    laser_armor: float = 0.25        # fraction of laser damage that gets through the hull
+                                     # (3 a bolt); missiles do full damage (45)
+    speed: float = 40.0
+    turret_range: float = 1100.0
+    turret_cooldown: float = 1.2     # seconds between shots, per turret
+    turret_damage: float = 6.0
+    turret_error: float = 0.05       # radians of aiming scatter
+    turret_bolt_speed: float = 2200.0
+    # Turret mounts, ship-local (x right, y up, z forward): two on top, two below.
+    turrets: tuple = ((0.0, 32.0, 110.0), (0.0, 42.0, -190.0),
+                      (0.0, -32.0, 110.0), (0.0, -42.0, -190.0))
+    ram_damage: float = 200.0        # to a fighter that flies into the hull
+    spawn_side: tuple = (220.0, 420.0)   # fighters launch this far off its beam
+
+    def ship_spec(self) -> ShipSpec:
+        return ShipSpec(min_speed=self.speed, max_speed=self.speed, pitch_rate=0.0, yaw_rate=0.0,
+                        roll_rate=0.0, radius=self.hull_radius, max_shields=self.hull,
+                        shield_regen=0.0, regen_delay=1e9)
+
+    def hull_offsets(self) -> np.ndarray:
+        """Distances along the forward axis of the hull spheres' centres."""
+        return _hull_offsets(self.length, self.hull_radius)
+
+
+@cache
+def _hull_offsets(length: float, radius: float) -> np.ndarray:
+    half = length / 2 - radius * 0.8
+    n = max(2, int(round(2 * half / (radius * 1.1))) + 1)
+    out = np.linspace(-half, half, n)
+    out.flags.writeable = False
+    return out
+
+
+def hull_centers(ship, spec: CapitalSpec, arena) -> np.ndarray:
+    """World positions of the hull spheres."""
+    return arena.wrap(ship.pos[None, :] + spec.hull_offsets()[:, None] * ship.forward[None, :])

@@ -1,0 +1,141 @@
+import numpy as np
+
+from spacecombat.input.controls import ControlState
+from spacecombat.match import MatchSetup, build_match
+from spacecombat.sim import events as ev
+from spacecombat.sim.rules import MatchRules, standings, team_scores
+from spacecombat.sim.tuning import Tuning
+from spacecombat.sim.world import DT, World
+
+
+def capital_world(**rules):
+    w = World(seed=1, rules=MatchRules("team", score_limit=0, capitals=True, **rules))
+    red, blue = w.add_capital(1), w.add_capital(2)
+    return w, red, blue
+
+
+def test_capitals_sit_half_an_arena_apart_and_cruise():
+    w, red, blue = capital_world()
+    assert red.is_capital and red.spec.max_shields == w.tuning.capital.hull
+    assert abs(w.arena.distance(red.pos, blue.pos) - w.arena.size / 2) < 1
+    start = red.pos.copy()
+    for _ in range(60):
+        w.step({}, DT)
+    moved = np.linalg.norm(w.arena.delta(start, red.pos))
+    assert abs(moved - w.tuning.capital.speed) < 1
+    # Opposite courses: they drift apart along z but stay half an arena apart in x.
+    assert abs(abs(w.arena.delta(red.pos, blue.pos)[0]) - w.arena.size / 2) < 1
+
+
+def test_fighters_spawn_beside_their_carrier():
+    w, red, blue = capital_world()
+    for team, cap in ((1, red), (2, blue)):
+        s = w.add_ship("P", team=team)
+        d = w.arena.distance(s.pos, cap.pos)
+        assert 200 < d < 650
+        assert np.allclose(s.R, cap.R)
+
+
+def test_laser_hits_anywhere_along_the_hull_and_is_armoured():
+    w, red, blue = capital_world()
+    attacker = w.add_ship("A", team=2)
+    # A bolt fired across the hull near the stern, 220 units from the centre.
+    stern = w.arena.wrap(red.pos - red.forward * 220)
+    start = w.arena.wrap(stern - red.R[0] * 100)
+    w.lasers.add(start, red.R[0] * 2600, attacker.id, attacker.team, 0.5)
+    hits = []
+    for _ in range(3):
+        hits += [e for e in w.step({}, DT) if isinstance(e, ev.Hit)]
+    assert hits and hits[0].target_id == red.id
+    assert hits[0].damage == w.tuning.laser.damage * w.tuning.capital.laser_armor
+
+
+def test_turrets_shoot_enemy_fighters_but_not_friends():
+    w, red, blue = capital_world()
+    friend = w.add_ship("F", team=1, pos=w.arena.wrap(red.pos + red.R[1] * 500), R=red.R)
+    enemy = w.add_ship("E", team=2, pos=w.arena.wrap(red.pos + red.R[1] * 600), R=red.R)
+    enemy.invulnerable = 0
+    shots, hits = 0, []
+    for _ in range(240):
+        evs = w.step({}, DT)
+        shots += sum(1 for e in evs if isinstance(e, ev.LaserFired) and e.ship_id == red.id)
+        hits += [e for e in evs if isinstance(e, ev.Hit) and e.attacker_id == red.id]
+    assert shots > 4
+    assert hits and all(h.target_id == enemy.id for h in hits)
+    assert hits[0].damage == w.tuning.capital.turret_damage
+
+
+def test_ramming_a_carrier_destroys_the_fighter():
+    w, red, blue = capital_world()
+    me = w.add_ship("ME", team=2, pos=w.arena.wrap(red.pos + red.R[0] * 120), R=red.R)
+    me.invulnerable = 0
+    me.R = np.array([red.R[2], red.R[1], -red.R[0]])     # nose pointing at the hull
+    killed = []
+    for _ in range(60):
+        killed += [e for e in w.step({}, DT) if isinstance(e, ev.Killed)]
+    assert killed and killed[0].victim_id == me.id and killed[0].kind == "ram"
+    assert red.shields < red.spec.max_shields
+
+
+def test_destroying_the_enemy_carrier_wins_and_kills_dont_count_turrets():
+    w, red, blue = capital_world()
+    me = w.add_ship("ME", team=1)
+    events = []
+    w.damage(blue, 1e6, me.id, blue.pos, "missile", events)
+    assert not blue.alive and me.kills == 0
+    out = w.step({}, DT)
+    over = [e for e in out if type(e).__name__ == "MatchOver"]
+    assert over and over[0].winner_team == 1
+    assert red not in standings(w) and team_scores(w) == {1: 0, 2: 0}
+
+
+def test_build_match_with_capitals_and_bots_attack_them():
+    setup = MatchSetup(mode="team", bots=5, score_limit=0, capitals=True)
+    w, player, bots = build_match(setup, "ME", seed=3)
+    caps = [s for s in w.ships.values() if s.is_capital]
+    assert len(caps) == 2 and len(w.fighters()) == 6
+    assert any(b.raider for b in bots)
+    hurt = False
+    for _ in range(int(60 / DT)):
+        w.step({b.ship_id: b.think(w, DT) for b in bots} | {player.id: ControlState()}, DT)
+        hurt = hurt or any(c.shields < c.spec.max_shields for c in caps)
+    assert hurt
+
+
+def test_ffa_ignores_the_capital_option():
+    w, _, _ = build_match(MatchSetup(mode="ffa", bots=3, capitals=True), "ME", seed=1)
+    assert not any(s.is_capital for s in w.ships.values())
+
+
+def test_capital_tuning_overrides():
+    t = Tuning.from_overrides({"capital": {"hull": 900, "spawn_side": [100, 200]}})
+    assert t.capital.hull == 900 and t.capital.spawn_side == (100, 200)
+
+
+def test_lan_client_sees_capital_ships():
+    import time
+
+    from spacecombat.net.client import ClientSession
+    from spacecombat.net.host import HostSession
+    setup = MatchSetup(mode="team", bots=7, score_limit=0, capitals=True)
+    world, me, bots = build_match(setup, "HOSTY", seed=2)
+    host = HostSession("HOSTY", port=0, discovery_port=0, bind="127.0.0.1")
+    client = ClientSession(("127.0.0.1", host.port), "guest")
+    try:
+        host.attach(world, bots, setup, me.id)
+        for _ in range(100):
+            client.poll()
+            host.poll()
+            if client.status == "connected":
+                break
+            time.sleep(0.002)
+        assert client.status == "connected"
+        # Full game (8 fighters): the guest took a bot's seat; carriers don't count.
+        assert len(world.fighters()) == 8 and len(world.ships) == 10
+        cw = client.world
+        assert cw.rules.capitals
+        caps = [s for s in cw.ships.values() if s.is_capital]
+        assert len(caps) == 2 and caps[0].spec.max_shields == world.tuning.capital.hull
+    finally:
+        client.close()
+        host.close()

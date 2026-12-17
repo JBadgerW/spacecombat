@@ -82,3 +82,59 @@ PALETTE = [
     (255, 160, 60),    # orange
     (230, 230, 230),   # white
 ]
+
+
+def _capital() -> Model:
+    """The capital ship (carrier): about 520 long. A tapered hexagonal hull,
+    a bridge tower aft, an engine block, and four turrets (two above, two below)."""
+    verts, edges = [], []
+
+    def add(*pts):
+        start = len(verts)
+        verts.extend(pts)
+        return list(range(start, start + len(pts)))
+
+    def loop(ids):
+        edges.extend((ids[i], ids[(i + 1) % len(ids)]) for i in range(len(ids)))
+
+    def hexring(z, w, h):
+        return add((w, 0, z), (w / 2, h, z), (-w / 2, h, z), (-w, 0, z), (-w / 2, -h, z), (w / 2, -h, z))
+
+    bow = add((0, 0, 260))[0]
+    a = hexring(170, 40, 25)
+    b = hexring(-150, 60, 40)
+    c = hexring(-230, 54, 36)
+    for ring in (a, b, c):
+        loop(ring)
+    edges.extend((bow, i) for i in a)
+    edges.extend(zip(a, b))
+    edges.extend(zip(b, c))
+    # Flight-deck stripes along each flank.
+    for side in (1, -1):
+        s1, s2 = add((side * 52, 0, 60), (side * 52, 0, -120))
+        edges.append((s1, s2))
+    # Bridge tower.
+    base = add((15, 37, -70), (-15, 37, -70), (-15, 38, -130), (15, 38, -130))
+    top = add((10, 75, -82), (-10, 75, -82), (-10, 75, -122), (10, 75, -122))
+    loop(base)
+    loop(top)
+    edges.extend(zip(base, top))
+    # Engine block and nozzles.
+    eng = add((40, 24, -262), (-40, 24, -262), (-40, -24, -262), (40, -24, -262))
+    loop(eng)
+    edges.extend([(c[1], eng[0]), (c[2], eng[1]), (c[4], eng[2]), (c[5], eng[3])])
+    for x in (-22, 0, 22):
+        n = add((x - 7, 7, -263), (x + 7, 7, -263), (x + 7, -7, -263), (x - 7, -7, -263))
+        loop(n)
+    # Turrets: a small pyramid with a barrel pointing forward.
+    for (x, y, z) in ((0, 32, 110), (0, 42, -190), (0, -32, 110), (0, -42, -190)):
+        sgn = 1 if y > 0 else -1
+        t = add((x - 9, y - sgn * 4, z - 9), (x + 9, y - sgn * 4, z - 9), (x + 9, y - sgn * 4, z + 9),
+                (x - 9, y - sgn * 4, z + 9), (x, y + sgn * 6, z), (x, y + sgn * 6, z + 24))
+        loop(t[:4])
+        edges.extend((t[k], t[4]) for k in range(4))
+        edges.append((t[4], t[5]))
+    return Model.build("capital", verts, edges)
+
+
+CAPITAL = _capital()

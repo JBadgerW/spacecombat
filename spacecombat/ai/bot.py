@@ -106,6 +106,9 @@ class CombatBot:
         self.extending = 0.0
         self.want_missile = False
         self.breaking = 0.0
+        # In Capital Ships matches, raiders go after the enemy capital ship;
+        # the rest mostly fight fighters (and defend their own).
+        self.raider = ship_id % 3 == 0
 
     # ---- perception -------------------------------------------------------
     def _threat(self, world, ship):
@@ -131,6 +134,8 @@ class CombatBot:
             d = float(np.linalg.norm(rel))
             ahead = float(rel @ ship.forward) / max(d, 1e-6)
             c = d * (1.6 - 0.6 * ahead)              # prefer targets in front
+            if e.is_capital:
+                c *= 0.5 if self.raider else 3.0
             return c * (0.7 if e is current else 1.0)  # and some loyalty
         return min(enemies, key=cost)
 
@@ -170,11 +175,19 @@ class CombatBot:
         self.seen_age += dt
         arena = world.arena
 
-        # Avoid ramming: predict the closest approach to every ship.
+        # Avoid ramming: predict the closest approach to every ship (for a
+        # capital ship, to the nearest part of its hull).
         for other in world.ships.values():
             if other is ship or not other.alive:
                 continue
-            rel = arena.delta(ship.pos, other.pos)
+            margin = AVOID_MISS
+            if other.is_capital:
+                centers, hull_r = world.hit_spheres(other, 0.0)
+                d = np.linalg.norm(arena.delta(ship.pos, centers), axis=1)
+                rel = arena.delta(ship.pos, centers[int(np.argmin(d))])
+                margin = AVOID_MISS + hull_r
+            else:
+                rel = arena.delta(ship.pos, other.pos)
             if float(rel @ rel) > 1000.0 ** 2:
                 continue
             vrel = other.velocity - ship.velocity
@@ -182,7 +195,7 @@ class CombatBot:
             t = -float(rel @ vrel) / vv if vv > 1e-6 else 0.0
             if 0.0 <= t <= AVOID_TIME:
                 miss = rel + vrel * t
-                if float(np.linalg.norm(miss)) < AVOID_MISS:
+                if float(np.linalg.norm(miss)) < margin:
                     # Turn away from where the other ship will be.
                     away = -miss
                     away -= (away @ ship.forward) * ship.forward
@@ -249,9 +262,15 @@ class CombatBot:
         else:
             throttle = -1.0
 
+        # Strafing runs on a capital ship: pull out before getting too close.
+        if target is not None and target.is_capital and dist < 420:
+            self.extending = EXTEND_TIME * float(self.rng.uniform(0.6, 1.0))
+
         # Trigger discipline.
         # The cone widens by the target's apparent size: close targets are big.
-        radius = target.spec.radius if target is not None else 20.0
+        radius = 20.0
+        if target is not None:
+            radius = world.tuning.capital.length * 0.3 if target.is_capital else target.spec.radius
         fire = off_nose < sk.fire_cone + math.atan(radius / max(dist, 1.0)) and dist < sk.fire_range
         if sk.burst > 0:
             if self.pause > 0:
