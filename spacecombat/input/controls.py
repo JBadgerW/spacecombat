@@ -19,23 +19,31 @@ class ControlState:
     yaw: float = 0.0        # -1..1, +1 = nose right
     roll: float = 0.0       # -1..1, +1 = roll right (right wing down)
     throttle: float = 0.0   # -1..1, rate of throttle change (+ = speed up)
+    throttle_set: float = -1.0  # 0..1 absolute lever position; < 0 means "no lever"
     fire: bool = False
     missile: bool = False
     target_cycle: bool = False
 
     def clamped(self) -> "ControlState":
         return ControlState(_clamp(self.pitch), _clamp(self.yaw), _clamp(self.roll),
-                            _clamp(self.throttle), self.fire, self.missile, self.target_cycle)
+                            _clamp(self.throttle), min(self.throttle_set, 1.0),
+                            self.fire, self.missile, self.target_cycle)
 
     @staticmethod
     def merge(*states: "ControlState") -> "ControlState":
-        """Combine several devices: strongest axis wins, buttons are OR-ed."""
+        """Combine several devices: strongest axis wins, buttons are OR-ed.
+
+        An absolute throttle lever (throttle_set) is kept, but the ship only
+        follows it while no device is pushing the throttle rate.
+        """
         out = ControlState()
         for s in states:
             for axis in ("pitch", "yaw", "roll", "throttle"):
                 v = getattr(s, axis)
                 if abs(v) > abs(getattr(out, axis)):
                     setattr(out, axis, v)
+            if s.throttle_set >= 0.0 and out.throttle_set < 0.0:
+                out.throttle_set = s.throttle_set
             out.fire |= s.fire
             out.missile |= s.missile
             out.target_cycle |= s.target_cycle

@@ -63,7 +63,13 @@ class Ship:
         self.prev_pos = self.pos.copy()
         self.prev_R = self.R.copy()
 
-        self.throttle = float(np.clip(self.throttle + ctl.throttle * s.throttle_rate * dt, 0.0, 1.0))
+        if ctl.throttle == 0.0 and ctl.throttle_set >= 0.0:
+            # Follow an absolute throttle lever, at twice the normal rate.
+            step = 2.0 * s.throttle_rate * dt
+            self.throttle += float(np.clip(ctl.throttle_set - self.throttle, -step, step))
+        else:
+            self.throttle += ctl.throttle * s.throttle_rate * dt
+        self.throttle = float(np.clip(self.throttle, 0.0, 1.0))
 
         target = np.array([ctl.pitch * s.pitch_rate, ctl.yaw * s.yaw_rate, ctl.roll * s.roll_rate])
         self.ang_vel += (target - self.ang_vel) * min(1.0, s.turn_response * dt)

@@ -28,6 +28,34 @@ DEFAULTS: dict = {
         "target_cycle": ["tab"],
     },
     "invert_pitch": False,
+    "mouse": {
+        "enabled": True,
+        # The mouse moves a virtual stick; it eases back to center unless recenter = 0.
+        "sensitivity": 1.0,
+        "recenter": 1.5,
+        "deadzone": 0.06,
+        "invert_y": False,          # False: mouse forward = nose up
+        "x_axis": "yaw",            # "yaw" or "roll"
+        "wheel_throttle": True,
+        "buttons": {"fire": [1], "missile": [3], "target_cycle": [2]},
+    },
+    "joystick": {
+        "enabled": True,
+        "deadzone": 0.12,
+        # Raw joysticks / flight sticks (devices SDL doesn't know as gamepads).
+        # Axis numbers; -1 = unused.  "throttle" is an absolute lever.
+        "axes": {"roll": 0, "pitch": 1, "yaw": 3, "throttle": 2},
+        "invert": {"roll": False, "pitch": False, "yaw": False, "throttle": False},
+        "buttons": {"fire": [0], "missile": [1], "target_cycle": [2],
+                    "throttle_up": [], "throttle_down": []},
+    },
+    "gamepad": {
+        # Standard-layout gamepads (Xbox / PlayStation style). Names are SDL's.
+        "axes": {"pitch": "lefty", "yaw": "leftx", "roll": "rightx", "throttle": "righty"},
+        "invert": {"pitch": False, "yaw": False, "roll": False, "throttle": False},
+        "buttons": {"fire": ["triggerright", "a"], "missile": ["triggerleft", "b"],
+                    "target_cycle": ["rightshoulder", "y"]},
+    },
 }
 
 
@@ -56,7 +84,26 @@ def load() -> dict:
     return cfg
 
 
-def save(cfg: dict) -> None:
+def diff(cfg: dict, base: dict) -> dict:
+    """Only the settings that differ from `base` (so new defaults still apply later)."""
+    out = {}
+    for k, v in cfg.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            sub = diff(v, base[k])
+            if sub:
+                out[k] = sub
+        elif base.get(k, object()) != v:
+            out[k] = v
+    return out
+
+
+def save(cfg: dict) -> Path:
+    """Write the settings that differ from DEFAULTS. Returns the file path."""
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(cfg, indent=2))
+    path.write_text(json.dumps(diff(cfg, DEFAULTS), indent=2) + "\n")
+    return path
+
+
+def reset_section(cfg: dict, key: str) -> None:
+    cfg[key] = copy.deepcopy(DEFAULTS[key])

@@ -1,8 +1,8 @@
 """Entry point: python -m spacecombat
 
-Phase 1 sandbox: fly your ship around the wrap-around arena among a few
-wandering drones.  Esc quits, P pauses, F3 toggles the debug overlay,
-F11 toggles fullscreen.
+Sandbox: fly your ship around the wrap-around arena among a few wandering
+drones. Esc (or gamepad Start) opens the pause menu, which has Controls and
+Quit. P pauses, F3 toggles the debug overlay, F11 toggles fullscreen.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import pygame
 
 from . import config
 from .ai.bot import WanderBot
-from .input.keyboard import KeyboardInput
+from .input.manager import InputManager
 from .math3d import lerp_rotation
 from .render.camera import Camera
 from .render.hud import Hud
@@ -22,6 +22,8 @@ from .render.starfield import NearStars, SkyStars
 from .render.wire import WireRenderer
 from .sim.arena import Arena
 from .sim.world import DT, World
+from .ui.menu import MenuStack
+from .ui.menus import PauseMenu
 
 MAX_STEPS_PER_FRAME = 5
 
@@ -58,11 +60,30 @@ class Game:
         self.near_stars = NearStars(arena)
         self.sky = SkyStars()
         self.hud = Hud()
-        self.keyboard = KeyboardInput(cfg["keyboard"], cfg["invert_pitch"])
+        self.input = InputManager(cfg)
+        self.menus = MenuStack(self.input)
+        self.menus.on_close = self.resume
         self.clock = pygame.time.Clock()
         self.paused = False
         self.debug = False
         self.running = True
+        self.frame_dt = 0.0
+        self.input.mouse.capture(True)
+
+    # ---- hooks used by the menus ---------------------------------------
+    def resume(self) -> None:
+        self.input.mouse.capture(True)
+
+    def quit(self) -> None:
+        self.running = False
+
+    def settings_changed(self) -> None:
+        self.input.reconfigure(self.cfg)
+
+    def open_pause_menu(self) -> None:
+        if not self.menus.open:
+            self.input.mouse.capture(False)
+            self.menus.push(PauseMenu(self))
 
     def _make_screen(self):
         if self.fullscreen:
@@ -71,24 +92,37 @@ class Game:
 
     def handle_events(self):
         for e in pygame.event.get():
+            msg = self.input.handle_event(e)
+            if msg:
+                self.hud.toast(msg)
             if e.type == pygame.QUIT:
                 self.running = False
+            elif e.type == pygame.WINDOWFOCUSLOST:
+                self.open_pause_menu()
+            elif self.menus.open:
+                if e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
+                    self.toggle_fullscreen()
+                else:
+                    self.menus.handle_event(e)
             elif e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_ESCAPE:
-                    self.running = False
+                    self.open_pause_menu()
                 elif e.key == pygame.K_p:
                     self.paused = not self.paused
                 elif e.key == pygame.K_F3:
                     self.debug = not self.debug
                 elif e.key == pygame.K_F11:
-                    self.fullscreen = not self.fullscreen
-                    self.screen = self._make_screen()
-                    self.camera.resize(*self.screen.get_size())
-            elif e.type == pygame.VIDEORESIZE and not self.fullscreen:
+                    self.toggle_fullscreen()
+            if e.type == pygame.VIDEORESIZE and not self.fullscreen:
                 self.camera.resize(*self.screen.get_size())
 
+    def toggle_fullscreen(self):
+        self.fullscreen = not self.fullscreen
+        self.screen = self._make_screen()
+        self.camera.resize(*self.screen.get_size())
+
     def step_sim(self):
-        inputs = {self.player.id: self.keyboard.read()}
+        inputs = {self.player.id: self.input.read(DT)}
         for b in self.bots:
             inputs[b.ship_id] = b.think(self.world, DT)
         self.world.step(inputs, DT)
@@ -112,11 +146,16 @@ class Game:
                 continue
             pos, R = self.interp(ship, alpha)
             self.wire.draw_model(surf, DART, pos, R, PALETTE[ship.color])
+        mouse = self.input.mouse
         self.hud.draw(surf, self.player, self.clock.get_fps(), self.debug,
-                      [f"LINES {self.wire.lines_drawn}", f"TICK {self.world.tick}"])
-        if self.paused:
+                      [f"LINES {self.wire.lines_drawn}", f"TICK {self.world.tick}"]
+                      + self.input.device_names(),
+                      stick=(mouse.stick_x, mouse.stick_y) if mouse.active else None)
+        self.hud.update(self.frame_dt)
+        if self.paused and not self.menus.open:
             w, h = surf.get_size()
             self.hud.text(surf, "PAUSED", (w // 2, h // 3), big=True, center=True)
+        self.menus.draw(surf)
         pygame.display.flip()
 
     def run(self):
@@ -124,8 +163,13 @@ class Game:
         max_fps = self.cfg["video"]["max_fps"]
         while self.running:
             frame = self.clock.tick(max_fps) / 1000.0
+            self.frame_dt = frame
             self.handle_events()
-            if not self.paused:
+            if self.menus.open:
+                self.menus.update(frame)
+            elif "start" in self.input.nav_events(frame):
+                self.open_pause_menu()
+            if not self.paused and not self.menus.open:
                 acc += min(frame, DT * MAX_STEPS_PER_FRAME)
                 while acc >= DT:
                     self.step_sim()

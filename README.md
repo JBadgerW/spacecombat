@@ -10,19 +10,30 @@ of the cube and you come back in through the opposite face.
     .venv/bin/python -m spacecombat          # --drones N, --seed N, --fullscreen
     .venv/bin/python -m pytest
 
-## Keys (phase 1, rebindable in ~/.config/spacecombat/settings.json)
+## Controls
 
-| Action | Keys |
-|---|---|
-| Pitch (stick style: W = nose down) | W / S, Up / Down |
-| Yaw | A / D, Left / Right |
-| Roll | Q / E |
-| Throttle | Shift / Ctrl (or = / -) |
-| Pause / debug overlay / fullscreen / quit | P / F3 / F11 / Esc |
+Every device works at once: the strongest stick input wins and buttons
+combine. Change anything in the game (Esc -> Controls); changes are saved to
+`~/.config/spacecombat/settings.json` (only the settings you changed).
 
-Set `"invert_pitch": true` in settings.json if you want W = nose up.
+| Action | Keyboard | Mouse | Gamepad | Flight stick |
+|---|---|---|---|---|
+| Pitch (W / stick forward = nose down) | W / S, Up / Down | move forward/back | left stick Y | Y axis |
+| Yaw | A / D, Left / Right | move left/right | left stick X | twist (axis 3) |
+| Roll | Q / E | (or set left/right to roll) | right stick X | X axis |
+| Throttle | Shift / Ctrl, = / - | wheel | right stick Y | throttle lever (axis 2) |
+| Fire lasers (phase 3) | Space | left button | right trigger, A | button 0 |
+| Fire missile (phase 5) | F | right button | left trigger, B | button 1 |
+| Next target (phase 3) | Tab | middle button | right bumper, Y | button 2 |
+| Pause menu | Esc | | Start | |
+
+Also: P pauses, F3 shows the debug overlay, F11 toggles fullscreen.
+
+The mouse moves a virtual stick (the faint ring on the HUD) that eases back
+to center; set Recenter to OFF to make it stay where you leave it. A flight
+stick's throttle lever is ignored until you first move it.
 
 ## Status
 
-Phase 1 of 8 (engine core) done. See the plan for the roadmap: input devices,
-combat, bots, missiles, LAN, polish, optional arena features.
+Phases 1-2 of 8 done (engine core, input devices + Controls menu). Next:
+combat (lasers, shields, explosions, HUD radar).
