@@ -38,9 +38,13 @@ stick's throttle lever is ignored until you first move it.
 
 ## Combat
 
-- Lasers: two cannons that take turns firing, 12 damage per hit. Shields: 100,
-  and they recharge after 3 seconds without being hit. Ramming does 45 damage
-  to both ships.
+- Lasers: two cannons that take turns firing, 12 damage per hit, range about
+  1,700. A bolt counts as a hit within 30 units of a ship (a little more
+  generous than the wireframe). Shields: 100; they recharge at 6/second once
+  you've gone 5 seconds without a hit. Ramming does 45 damage to both ships.
+- **Aim assist** (title screen: Off / Low / High, default High): a bolt
+  fired within 2.6 deg (Low) or 5 deg (High) of an enemy's lead point is
+  steered onto it. It's your preference only; bots never get it.
 - When you're destroyed you respawn after 3 seconds, as far from enemies as
   possible, with 2 seconds of spawn shield (your ship blinks).
 - HUD: brackets on enemies in view; the current target gets full brackets, a
@@ -60,8 +64,8 @@ remembered. Difficulty:
 | Level | Reaction | Aim error | Notes |
 |---|---|---|---|
 | Target drones | - | - | wander about and never shoot back: practice |
-| Easy | 0.32 s | ~4 deg | fires in short bursts, rarely evades |
-| Normal | 0.16 s | ~2 deg | |
+| Easy | 0.45 s | ~6 deg | fires in short bursts, never jinks, dodges missiles late |
+| Normal | 0.25 s | ~3.5 deg | |
 | Ace | 0.06 s | ~0.7 deg | never lets go of the trigger, jinks when hit |
 
 Bots fly with the same controls and rules as you: they bank and pull onto
@@ -73,15 +77,24 @@ at from behind, and break off ("extend") from circling stalemates.
 - You carry 4 (restocked when you respawn). Keep your target within about
   12 deg of the nose for 1 second to lock: a diamond closes in with rising
   beeps, then turns red with a steady tone. Press missile to launch.
-- Missiles fly faster than any ship (850) but turn slowly, run 5 seconds and
-  do 45 damage (two hits don't quite kill a fresh ship).
+- Missiles fly faster than any ship (650 vs 450) but turn slowly, run 5
+  seconds and do 45 damage (two hits don't quite kill a fresh ship).
 - **Dodging:** when you hear the alarm and see MISSILE, go to full throttle
   and break hard (pull up) while it is still far off. In testing, breaking
-  at 900 units escapes about 80% of the time; at 150 units, almost never;
+  at 700 units escapes about 80% of the time; at 150 units, about 40%;
   a slow ship that does nothing is always hit. Incoming missiles show red on
   the radar.
 - Bots launch when they hold a lock, and dodge too: aces break early, easy
   bots late.
+
+## The pace of the game
+
+One set of rules for everyone (you, the bots, and later every machine in a
+LAN game). The arena is a 4,000-unit cube and you can see 1,800 units. Ships
+fly at 100-450. Every number lives in `spacecombat/sim/tuning.py`, and you
+can override any of them in `settings.json`:
+
+    "tuning": {"arena_size": 5000, "ship": {"max_speed": 500}, "laser": {"hit_radius": 35}}
 
 ## Status
 

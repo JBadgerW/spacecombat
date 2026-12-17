@@ -4,8 +4,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 from .ai.bot import CALLSIGNS, DIFFICULTIES, CombatBot, WanderBot
-from .sim.arena import Arena
 from .sim.rules import FFA, TEAM_COLORS, TEAMS, MatchRules
+from .sim.tuning import Tuning
 from .sim.world import World
 
 MAX_SHIPS = 8
@@ -29,11 +29,11 @@ class MatchSetup:
         return asdict(self)
 
 
-def build_match(setup: MatchSetup, player_name: str | None, arena_size: float = 6000,
-                view_range_fraction: float = 0.45, seed: int | None = None):
+def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | None = None,
+                seed: int | None = None, aim_assist: float = 0.0):
     """Returns (world, player_ship_or_None, bots). player_name None = bots only (demo)."""
     rules = MatchRules(setup.mode, setup.score_limit, setup.time_limit_min * 60.0)
-    world = World(Arena(arena_size), seed=seed, view_range_fraction=view_range_fraction, rules=rules)
+    world = World(seed=seed, rules=rules, tuning=tuning)
     rng = world.rng
     n_bots = max(0, min(setup.bots, MAX_SHIPS - (1 if player_name else 0)))
     difficulty = setup.difficulty if setup.difficulty in DIFFICULTIES or setup.difficulty == "drones" \
@@ -47,6 +47,7 @@ def build_match(setup: MatchSetup, player_name: str | None, arena_size: float = 
         team = setup.player_team if setup.mode == TEAMS else 0
         color = TEAM_COLORS[team] if team else 0
         player = world.add_ship(player_name, team=team, color=color)
+        player.aim_assist = aim_assist
         if team:
             team_sizes[team] += 1
 

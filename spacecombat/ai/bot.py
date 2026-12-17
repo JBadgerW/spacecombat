@@ -31,7 +31,6 @@ import numpy as np
 
 from ..input.controls import ControlState
 from ..sim.aim import lead_point
-from ..sim.weapons import LASER
 
 
 @dataclass(frozen=True)
@@ -49,12 +48,12 @@ class Difficulty:
 
 
 DIFFICULTIES = {
-    "easy": Difficulty("EASY", reaction=0.32, aim_error=0.07, gain=0.55, fire_cone=0.10,
-                       fire_range=1500, evade=0.15, burst=0.6, missile_rate=0.3, dodge_dist=250),
-    "normal": Difficulty("NORMAL", reaction=0.16, aim_error=0.035, gain=0.8, fire_cone=0.06,
-                         fire_range=2000, evade=0.45, burst=1.2, missile_rate=0.6, dodge_dist=550),
+    "easy": Difficulty("EASY", reaction=0.45, aim_error=0.10, gain=0.45, fire_cone=0.10,
+                       fire_range=1000, evade=0.0, burst=0.5, missile_rate=0.15, dodge_dist=200),
+    "normal": Difficulty("NORMAL", reaction=0.25, aim_error=0.06, gain=0.65, fire_cone=0.07,
+                         fire_range=1300, evade=0.25, burst=0.8, missile_rate=0.35, dodge_dist=400),
     "ace": Difficulty("ACE", reaction=0.06, aim_error=0.012, gain=1.0, fire_cone=0.035,
-                      fire_range=2300, evade=0.85, burst=0.0, missile_rate=1.0, dodge_dist=900),
+                      fire_range=1700, evade=0.85, burst=0.0, missile_rate=1.0, dodge_dist=650),
 }
 
 CALLSIGNS = ["VIPER", "RAVEN", "NOVA", "KESTREL", "ZEPHYR", "COMET", "TALON", "ORBIT",
@@ -62,7 +61,7 @@ CALLSIGNS = ["VIPER", "RAVEN", "NOVA", "KESTREL", "ZEPHYR", "COMET", "TALON", "O
 
 AVOID_TIME = 1.0          # look this many seconds ahead for collisions
 AVOID_MISS = 75.0         # a predicted pass closer than this is a collision
-TAIL_RANGE = 1100.0       # an enemy this close behind, aiming at us, is a threat
+TAIL_RANGE = 800.0        # an enemy this close behind, aiming at us, is a threat
 TAIL_CONE = 0.25          # radians
 STALEMATE_TIME = 4.0      # seconds of close turning fight before extending
 EXTEND_TIME = 2.5         # seconds of running straight out before re-engaging
@@ -148,7 +147,7 @@ class CombatBot:
             self.seen_pos = None
         under_fire = ship.since_hit < 1.5
         if (target is not None and ship.lock_progress >= 1.0 and ship.missiles > 0
-                and float(np.linalg.norm(world.arena.delta(ship.pos, target.pos))) > 500
+                and float(np.linalg.norm(world.arena.delta(ship.pos, target.pos))) > 350
                 and self.rng.random() < sk.missile_rate * sk.reaction):
             self.want_missile = True
         if (self.evading <= 0 and under_fire and self._threat(world, ship) is not None
@@ -176,7 +175,7 @@ class CombatBot:
             if other is ship or not other.alive:
                 continue
             rel = arena.delta(ship.pos, other.pos)
-            if float(rel @ rel) > 1500.0 ** 2:
+            if float(rel @ rel) > 1000.0 ** 2:
                 continue
             vrel = other.velocity - ship.velocity
             vv = float(vrel @ vrel)
@@ -224,7 +223,7 @@ class CombatBot:
         guess = self.seen_pos + self.seen_vel * self.seen_age
         rel = arena.delta(ship.pos, arena.wrap(guess))
         dist = float(np.linalg.norm(rel))
-        aim = lead_point(rel, self.seen_vel, LASER.speed + ship.speed)
+        aim = lead_point(rel, self.seen_vel, world.tuning.laser.speed + ship.speed)
         aim_dir = aim / max(float(np.linalg.norm(aim)), 1e-6) + self.error
         aim_dir /= np.linalg.norm(aim_dir)
         pitch, yaw, roll = steer_toward(ship, aim_dir, sk.gain)
@@ -234,18 +233,18 @@ class CombatBot:
         # speed when near, ease off when too close.
         target = world.ships.get(self.target_id)
         off_nose = math.acos(max(-1.0, min(1.0, float(aim_dir @ ship.forward))))
-        if off_nose > 0.6 and dist < 800:
+        if off_nose > 0.6 and dist < 550:
             self.turning += dt
             if self.turning > STALEMATE_TIME:
                 self.turning = 0.0
                 self.extending = EXTEND_TIME * float(self.rng.uniform(0.7, 1.3))
         else:
             self.turning = max(0.0, self.turning - dt)
-        if off_nose > 0.6 and dist < 2000:
+        if off_nose > 0.6 and dist < 1400:
             throttle = -1.0
-        elif dist > 1500:
+        elif dist > 1000:
             throttle = 1.0
-        elif target is not None and dist > 400:
+        elif target is not None and dist > 300:
             throttle = 1.0 if ship.speed < target.speed + 40 else -1.0
         else:
             throttle = -1.0

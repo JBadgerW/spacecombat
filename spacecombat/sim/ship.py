@@ -18,14 +18,14 @@ from .arena import Arena
 
 @dataclass
 class ShipSpec:
-    min_speed: float = 140.0       # units / second
-    max_speed: float = 650.0
+    min_speed: float = 100.0       # units / second
+    max_speed: float = 450.0
     pitch_rate: float = 1.7        # radians / second at full stick
     yaw_rate: float = 1.2
     roll_rate: float = 2.8
     turn_response: float = 7.0     # how quickly turn rate follows the stick (1/s)
     throttle_rate: float = 0.7     # throttle fraction per second at full input
-    radius: float = 20.0           # collision radius
+    radius: float = 20.0           # body radius (ramming, missile fuse)
     max_shields: float = 100.0
     shield_regen: float = 6.0      # points / second ...
     regen_delay: float = 5.0       # ... once this long has passed without a hit
@@ -43,6 +43,7 @@ class Ship:
     throttle: float = 0.5
     ang_vel: np.ndarray = field(default_factory=lambda: np.zeros(3))  # pitch, yaw, roll rates
     sector: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=int))
+    aim_assist: float = 0.0        # radians; the pilot's preference (bots use 0)
 
     # Combat state
     alive: bool = True

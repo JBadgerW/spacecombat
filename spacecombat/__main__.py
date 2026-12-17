@@ -28,7 +28,7 @@ from .render.starfield import NearStars, SkyStars
 from .render.wire import WireRenderer
 from .sim.events import Killed
 from .sim.rules import FFA, MatchOver, TEAMS
-from .sim.weapons import LASER
+from .sim.tuning import AIM_ASSIST, Tuning
 from .sim.world import DT
 from .ui.menu import MenuStack
 from .ui.menus import MatchOverMenu, PauseMenu, TitleMenu, scoreboard_lines
@@ -52,8 +52,8 @@ class Game:
         self.screen = self._make_screen()
 
         w, h = self.screen.get_size()
-        size = cfg["game"]["arena_size"]
-        self.camera = Camera(w, h, v["fov"], view_range=size * cfg["game"]["view_range_fraction"])
+        self.tuning = Tuning.from_overrides(cfg.get("tuning"))
+        self.camera = Camera(w, h, v["fov"], view_range=self.tuning.view_range)
         self.hud = Hud()
         self.input = InputManager(cfg)
         self.menus = MenuStack(self.input)
@@ -80,9 +80,10 @@ class Game:
 
     # ---- match lifecycle ------------------------------------------------
     def _load_world(self, setup: MatchSetup, player_name: str | None) -> None:
-        g = self.cfg["game"]
+        assist = AIM_ASSIST.get(self.cfg.get("aim_assist", "high"), 0.0)
         self.world, self.player, self.bots = build_match(
-            setup, player_name, g["arena_size"], g["view_range_fraction"], self.seed)
+            setup, player_name, self.tuning, self.seed, aim_assist=assist)
+        self.camera.view_range = self.world.view_range
         arena = self.world.arena
         self.wire = WireRenderer(self.camera, arena)
         self.effects = Effects(arena)
@@ -273,7 +274,7 @@ class Game:
         # Bolts move ~45 units a tick, so draw them where they are between ticks.
         pos = self.world.arena.wrap(lz.pos - lz.vel * DT * (1.0 - alpha))
         speed = np.linalg.norm(lz.vel, axis=1, keepdims=True)
-        half = lz.vel / speed * (LASER.length / 2)
+        half = lz.vel / speed * (self.world.tuning.laser.length / 2)
         centers = self.world.arena.wrap(pos - half)
         colors = [tuple(min(255, c + 90) for c in PALETTE[self.world.ships[o].color])
                   if o in self.world.ships else (255, 255, 255) for o in lz.owner.tolist()]

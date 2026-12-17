@@ -16,7 +16,8 @@ from .collision import segments_hit_sphere, spheres_overlap
 from .rules import MatchRules, check_end
 from .events import Hit, Killed, LaserFired, MissileFired, MissileGone, Respawned
 from .ship import Ship
-from .weapons import LASER, MISSILE, LaserBank, Missile, turn_toward
+from .tuning import Tuning
+from .weapons import LaserBank, Missile, turn_toward
 
 TICK_RATE = 60
 DT = 1.0 / TICK_RATE
@@ -30,8 +31,12 @@ SPAWN_CANDIDATES = 24
 
 class World:
     def __init__(self, arena: Arena | None = None, seed: int | None = None,
-                 view_range_fraction: float = 0.45, rules: MatchRules | None = None):
-        self.arena = arena or Arena()
+                 view_range_fraction: float | None = None, rules: MatchRules | None = None,
+                 tuning: Tuning | None = None):
+        self.tuning = tuning or Tuning()
+        self.arena = arena or Arena(self.tuning.arena_size)
+        if view_range_fraction is None:
+            view_range_fraction = self.tuning.view_range_fraction
         self.rules = rules or MatchRules(score_limit=0)
         self.over = None                 # MatchOver once the match has ended
         self.rng = np.random.default_rng(seed)
@@ -49,7 +54,7 @@ class World:
     def add_ship(self, name: str, team: int = 0, color: int = 0,
                  pos: np.ndarray | None = None, R: np.ndarray | None = None) -> Ship:
         ship = Ship(
-            id=self._next_id, name=name, team=team, color=color,
+            id=self._next_id, name=name, team=team, color=color, spec=self.tuning.ship,
             pos=self.spawn_point() if pos is None else np.asarray(pos, float),
             R=random_rotation(self.rng) if R is None else np.asarray(R, float),
         )
@@ -146,20 +151,44 @@ class World:
         ship.ang_vel[:] = 0.0
         ship.fire_cooldown = 0.0
         ship.target_id = 0
-        ship.missiles = MISSILE.carried
+        ship.missiles = self.tuning.missile.carried
         ship.missile_cooldown = 0.0
         ship.lock_progress = 0.0
         ship.snap()
         events.append(Respawned(ship.id))
 
     # ---- the tick -------------------------------------------------------
+    def _assisted_aim(self, ship: Ship, muzzle_pos: np.ndarray, shot_speed: float) -> np.ndarray:
+        """Bolt direction: straight ahead, or onto an enemy's lead point if it is
+        within the pilot's aim-assist cone (the closest such enemy wins)."""
+        from .aim import lead_point
+        best, best_angle = ship.forward, ship.aim_assist
+        if ship.aim_assist <= 0:
+            return best
+        reach = shot_speed * self.tuning.laser.life
+        for e in self.enemies_of(ship):
+            rel = self.arena.delta(muzzle_pos, e.pos)
+            if float(rel @ rel) > reach * reach:
+                continue
+            aim = lead_point(rel, e.velocity, shot_speed)
+            n = float(np.linalg.norm(aim))
+            if n < 1e-6:
+                continue
+            d = aim / n
+            angle = math.acos(max(-1.0, min(1.0, float(d @ ship.forward))))
+            if angle < best_angle:
+                best, best_angle = d, angle
+        return best
+
     def _fire(self, ship: Ship, events: list) -> None:
-        muzzle = np.array(LASER.muzzles[ship.cannon])
-        ship.cannon = (ship.cannon + 1) % len(LASER.muzzles)
+        laser = self.tuning.laser
+        muzzle = np.array(laser.muzzles[ship.cannon])
+        ship.cannon = (ship.cannon + 1) % len(laser.muzzles)
         pos = self.arena.wrap(ship.pos + muzzle @ ship.R)
-        vel = ship.forward * (LASER.speed + ship.speed)
-        self.lasers.add(pos, vel, ship.id, ship.team)
-        ship.fire_cooldown = LASER.cooldown
+        speed = laser.speed + ship.speed
+        vel = self._assisted_aim(ship, pos, speed) * speed
+        self.lasers.add(pos, vel, ship.id, ship.team, laser.life)
+        ship.fire_cooldown = laser.cooldown
         events.append(LaserFired(ship.id, pos))
 
     # ---- missiles ----------------------------------------------------------
@@ -171,23 +200,23 @@ class World:
             return
         rel = self.arena.delta(ship.pos, target.pos)
         dist = float(np.linalg.norm(rel))
-        if dist < 1e-6 or dist > MISSILE.lock_range:
+        if dist < 1e-6 or dist > self.tuning.missile.lock_range:
             ship.lock_progress = 0.0
             return
         angle = math.acos(max(-1.0, min(1.0, float(rel @ ship.forward) / dist)))
-        cone = MISSILE.keep_cone if ship.lock_progress >= 1.0 else MISSILE.lock_cone
+        cone = self.tuning.missile.keep_cone if ship.lock_progress >= 1.0 else self.tuning.missile.lock_cone
         if angle <= cone:
-            ship.lock_progress = min(1.0, ship.lock_progress + dt / MISSILE.lock_time)
+            ship.lock_progress = min(1.0, ship.lock_progress + dt / self.tuning.missile.lock_time)
         else:
             ship.lock_progress = 0.0
 
     def _launch_missile(self, ship: Ship, events: list) -> None:
         pos = self.arena.wrap(ship.pos + ship.R[1] * -4.0 + ship.forward * 8.0)
         self.missiles.append(Missile(self._next_missile, ship.id, ship.team, ship.target_id, pos,
-                                     ship.forward.copy(), ship.speed + MISSILE.launch_boost))
+                                     ship.forward.copy(), ship.speed + self.tuning.missile.launch_boost))
         self._next_missile += 1
         ship.missiles -= 1
-        ship.missile_cooldown = MISSILE.cooldown
+        ship.missile_cooldown = self.tuning.missile.cooldown
         events.append(MissileFired(ship.id, ship.target_id, pos))
 
     def _step_missiles(self, dt: float, events: list) -> None:
@@ -195,30 +224,30 @@ class World:
         survivors = []
         for m in self.missiles:
             m.age += dt
-            if m.age >= MISSILE.life:
+            if m.age >= self.tuning.missile.life:
                 events.append(MissileGone(m.pos.copy()))
                 continue
-            m.speed = min(MISSILE.max_speed, m.speed + MISSILE.accel * dt)
+            m.speed = min(self.tuning.missile.max_speed, m.speed + self.tuning.missile.accel * dt)
             target = self.ships.get(m.target_id)
             if target is not None and target.alive:
                 rel = self.arena.delta(m.pos, target.pos)
                 aim = lead_point(rel, target.velocity, m.speed)
                 n = float(np.linalg.norm(aim))
                 if n > 1e-6:
-                    m.dir = turn_toward(m.dir, aim / n, MISSILE.turn_rate * dt)
+                    m.dir = turn_toward(m.dir, aim / n, self.tuning.missile.turn_rate * dt)
             move = m.dir * m.speed * dt
             hit_ship, hit_t = None, 2.0
-            if m.age >= MISSILE.arm_time:
+            if m.age >= self.tuning.missile.arm_time:
                 for s in self.ships.values():
                     if not s.alive or s.id == m.owner or (m.team and s.team == m.team):
                         continue
                     hit, t = segments_hit_sphere(self.arena, m.pos[None, :], move[None, :], s.pos,
-                                                 s.spec.radius + MISSILE.fuse)
+                                                 s.spec.radius + self.tuning.missile.fuse)
                     if hit[0] and t[0] < hit_t:
                         hit_ship, hit_t = s, float(t[0])
             if hit_ship is not None:
                 hp = self.arena.wrap(m.pos + move * hit_t)
-                self.damage(hit_ship, MISSILE.damage, m.owner, hp, "missile", events)
+                self.damage(hit_ship, self.tuning.missile.damage, m.owner, hp, "missile", events)
                 continue
             m.pos = self.arena.wrap(m.pos + move)
             survivors.append(m)
@@ -268,8 +297,9 @@ class World:
             if ctl.fire and ship.fire_cooldown <= 0:
                 self._fire(ship, events)
 
-        for owner, target, pos in self.lasers.step(dt, self.arena, ships):
-            self.damage(target, LASER.damage, owner, pos, "laser", events)
+        laser = self.tuning.laser
+        for owner, target, pos in self.lasers.step(dt, self.arena, ships, laser.hit_radius):
+            self.damage(target, laser.damage, owner, pos, "laser", events)
         self._step_missiles(dt, events)
 
         self._ram_checks(ships, dt, events)

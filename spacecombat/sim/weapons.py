@@ -12,8 +12,10 @@ from .collision import segments_hit_sphere
 @dataclass(frozen=True)
 class LaserSpec:
     speed: float = 2600.0         # added to the firing ship's own velocity
-    life: float = 0.9             # seconds -> range of roughly 2400-2900 units
+    life: float = 0.6             # seconds -> range of about 1600-1800 (inside view range)
     damage: float = 12.0
+    hit_radius: float = 30.0      # bolts hit within this of a ship's center (the
+                                  # wireframe is ~22 across: arcade-generous)
     cooldown: float = 0.12        # seconds between shots (cannons alternate)
     length: float = 110.0         # how long a bolt looks on screen
     # Cannon muzzles in ship-local coordinates (x right, y up, z forward).
@@ -47,7 +49,8 @@ class LaserBank:
         self.pos, self.vel = self.pos[mask], self.vel[mask]
         self.life, self.owner, self.team = self.life[mask], self.owner[mask], self.team[mask]
 
-    def step(self, dt: float, arena: Arena, ships) -> list[tuple[int, object, np.ndarray]]:
+    def step(self, dt: float, arena: Arena, ships,
+             hit_radius: float = LASER.hit_radius) -> list[tuple[int, object, np.ndarray]]:
         """Move every bolt; return hits as (owner_id, ship, hit_position).
 
         Bolts never hit their owner, and never hit teammates (team != 0).
@@ -61,7 +64,7 @@ class LaserBank:
         best_ship = np.full(n, -1)
         ship_list = [s for s in ships if s.alive]
         for i, s in enumerate(ship_list):
-            hit, t = segments_hit_sphere(arena, self.pos, moves, s.pos, s.spec.radius)
+            hit, t = segments_hit_sphere(arena, self.pos, moves, s.pos, hit_radius)
             hit &= self.owner != s.id
             if s.team:
                 hit &= self.team != s.team
@@ -89,12 +92,12 @@ class MissileSpec:
     lock_time: float = 1.0        # seconds the target must stay in the lock cone
     lock_cone: float = 0.21       # radians (~12 deg) to build a lock
     keep_cone: float = 0.35       # radians (~20 deg) to keep a finished lock
-    lock_range: float = 2600.0
+    lock_range: float = 1800.0    # = view range
     cooldown: float = 0.8         # seconds between launches
     launch_boost: float = 150.0   # starts at the ship's speed plus this ...
     accel: float = 1400.0         # ... and accelerates (units/s^2) ...
-    max_speed: float = 850.0      # ... up to this: faster than any ship, but
-    turn_rate: float = 1.2        # it turns slowly. A target at full throttle
+    max_speed: float = 650.0      # ... up to this: faster than any ship, but
+    turn_rate: float = 1.0        # it turns slowly. A target at full throttle
                                   # that breaks hard while the missile is still
                                   # far off usually escapes; a slow or late one
                                   # doesn't.

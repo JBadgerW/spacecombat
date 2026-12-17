@@ -14,7 +14,6 @@ import pygame
 from ..sim.aim import lead_point
 from ..sim.events import Hit, Killed, Respawned
 from ..sim.rules import TEAMS, standings, team_scores
-from ..sim.weapons import LASER, MISSILE
 from .models import PALETTE
 
 HUD_GREEN = (80, 255, 120)
@@ -99,7 +98,7 @@ class Hud:
                 self._stick(surf, cx, cy, stick)
             self._targets(surf, world, player, camera, poses)
         self._radar(surf, world, player, camera, poses, w, h)
-        self._gauges(surf, player, w, h)
+        self._gauges(surf, player, w, h, world.tuning.missile.carried)
         self._score(surf, player, w)
 
         self.draw_feed(surf)
@@ -229,7 +228,7 @@ class Hud:
             if is_target:
                 self.text(surf, f"{ship.name} {dist:4.0f}", (int(x) + size + 6, int(y) - size), col)
                 self._lock_marker(surf, int(x), int(y), size, player.lock_progress)
-                lead = lead_point(rel, ship.velocity, LASER.speed + player.speed)
+                lead = lead_point(rel, ship.velocity, world.tuning.laser.speed + player.speed)
                 lc = camera.to_camera((lead + cam_off)[None, :])[0]
                 if lc[2] > camera.near:
                     lx, ly = camera.project(lc[None, :])[0]
@@ -285,7 +284,7 @@ class Hud:
         pygame.draw.rect(surf, HUD_DIM, (x, y + 40, 120, 8), 1)
         pygame.draw.rect(surf, col, (x + 2, y + 42, int(116 * frac), 4))
 
-    def _gauges(self, surf, player, w, h):
+    def _gauges(self, surf, player, w, h, player_carried: int = 4):
         # Throttle (left)
         bx, by, bh = 30, h - 220, 160
         pygame.draw.rect(surf, HUD_DIM, (bx, by, 14, bh), 1)
@@ -297,7 +296,7 @@ class Hud:
         # Missiles (above the shields)
         mx, my = w - 260, h - 112
         self.text(surf, "MSL", (mx, my), HUD_DIM)
-        for i in range(MISSILE.carried):
+        for i in range(player_carried):
             box = (mx + 40 + i * 16, my + 3, 10, 12)
             if i < player.missiles:
                 pygame.draw.rect(surf, HUD_GREEN, box)

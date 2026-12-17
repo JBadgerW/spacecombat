@@ -11,8 +11,8 @@ from spacecombat.sim.world import World
 LAUNCH = ControlState(missile=True)
 
 
-def setup(gap=1200.0, start=(1000.0, 3000.0, 3000.0), target_dir=(1, 0, 0)):
-    w = World(Arena(6000), seed=3)
+def setup(gap=1200.0, start=(1000.0, 2000.0, 2000.0), target_dir=(1, 0, 0)):
+    w = World(seed=3)
     a = w.add_ship("A", pos=start, R=look_rotation([1, 0, 0]))
     b = w.add_ship("B", pos=w.arena.wrap(np.array(start) + [gap, 0, 0]), R=look_rotation(target_dir))
     a.throttle = b.throttle = 0.0
@@ -56,7 +56,7 @@ def test_lock_lost_when_target_leaves_cone():
 
 
 def test_missile_hits_straight_flier_across_the_wrap():
-    w, a, b = setup(start=(5200.0, 3000.0, 3000.0), gap=1300.0, target_dir=(0, 1, 0))
+    w, a, b = setup(start=(3500.0, 2000.0, 2000.0), gap=1000.0, target_dir=(0, 1, 0))
     lock_on(w, a)
     w.step({a.id: LAUNCH})
     b.throttle = 1.0                              # runs sideways, past the +x face
@@ -73,7 +73,7 @@ def chase(seed: int, evade: bool) -> bool:
     """Missile fired at a target 1000 ahead heading in a random direction. Returns hit?"""
     rng = np.random.default_rng(seed)
     d = rng.normal(size=3)
-    w, a, b = setup(gap=1000.0, target_dir=d / np.linalg.norm(d))
+    w, a, b = setup(gap=900.0, target_dir=d / np.linalg.norm(d))
     lock_on(w, a, 62)
     w.step({a.id: LAUNCH})
     if not w.missiles:
@@ -82,7 +82,7 @@ def chase(seed: int, evade: bool) -> bool:
     breaking = False
     for _ in range(60 * 7):
         if evade and w.missiles:
-            breaking |= np.linalg.norm(w.arena.delta(w.missiles[0].pos, b.pos)) < 900
+            breaking |= np.linalg.norm(w.arena.delta(w.missiles[0].pos, b.pos)) < 700
         ev = w.step({b.id: ControlState(pitch=1.0 if breaking else 0.0)})
         if any(isinstance(e, Hit) and e.kind == "missile" for e in ev):
             return True

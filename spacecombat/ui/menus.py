@@ -79,9 +79,16 @@ class TitleMenu(Screen):
                  on_select=lambda: self.stack.notify("LAN PLAY ARRIVES IN PHASE 6")),
             Item("PILOT NAME", value=lambda: a.cfg["player_name"],
                  on_select=lambda: self.stack.begin_text("PILOT NAME", a.cfg["player_name"], self.set_name)),
+            Item("AIM ASSIST", value=lambda: a.cfg.get("aim_assist", "high").upper(),
+                 on_adjust=lambda d: self.set_assist(d),
+                 hint="Lasers fired close to an enemy bend onto it. Takes effect next match"),
             Item("CONTROLS", on_select=lambda: self.stack.push(ControlsMenu(a))),
             Item("QUIT", on_select=a.quit),
         ]
+
+    def set_assist(self, d: int):
+        self.app.cfg["aim_assist"] = cycle(["off", "low", "high"], self.app.cfg.get("aim_assist", "high"), d)
+        config.save(self.app.cfg)
 
     def set_name(self, name: str):
         self.app.cfg["player_name"] = name

@@ -12,7 +12,9 @@ from pathlib import Path
 
 DEFAULTS: dict = {
     "video": {"width": 1280, "height": 720, "fullscreen": False, "fov": 75, "max_fps": 144},
-    "game": {"arena_size": 6000, "view_range_fraction": 0.45},
+    # Overrides for the game's pace (arena size, speeds, weapons): see sim/tuning.py.
+    "tuning": {},
+    "aim_assist": "high",           # "off", "low" or "high": your preference
     "audio": {"volume": 0.7},
     "player_name": "PLAYER",
     "match": {"mode": "ffa", "bots": 3, "difficulty": "normal", "score_limit": 10,
