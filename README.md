@@ -7,7 +7,9 @@ of the cube and you come back in through the opposite face.
 
     python3 -m venv --system-site-packages .venv
     .venv/bin/pip install -e .[dev]
-    .venv/bin/python -m spacecombat          # --drones N, --seed N, --fullscreen
+    .venv/bin/python -m spacecombat          # title screen
+    .venv/bin/python -m spacecombat --quick  # straight into a match with your last settings
+                                             # (also --bots N, --difficulty ace, --teams)
     .venv/bin/python -m pytest
 
 ## Controls
@@ -27,7 +29,8 @@ combine. Change anything in the game (Esc -> Controls); changes are saved to
 | Next target | Tab | middle button | right bumper, Y | button 2 |
 | Pause menu | Esc | | Start | |
 
-Also: P pauses, F3 shows the debug overlay, F11 toggles fullscreen.
+Also: F1 (hold) scoreboard, V cockpit / chase view, P pauses without a menu,
+F3 debug overlay, F11 fullscreen.
 
 The mouse moves a virtual stick (the faint ring on the HUD) that eases back
 to center; set Recenter to OFF to make it stay where you leave it. A flight
@@ -48,7 +51,24 @@ stick's throttle lever is ignored until you first move it.
   disc everything behind. A blip's position is the way to turn; dim blips
   are beyond visual range. It sees the whole arena.
 
+## Single player
+
+Title screen -> Single Player: free-for-all or teams (red vs blue), 1-7 bots
+(8 ships in all), a score limit and an optional time limit. Settings are
+remembered. Difficulty:
+
+| Level | Reaction | Aim error | Notes |
+|---|---|---|---|
+| Target drones | - | - | wander about and never shoot back: practice |
+| Easy | 0.32 s | ~4 deg | fires in short bursts, rarely evades |
+| Normal | 0.16 s | ~2 deg | |
+| Ace | 0.06 s | ~0.7 deg | never lets go of the trigger, jinks when hit |
+
+Bots fly with the same controls and rules as you: they bank and pull onto
+the lead point, slow down to turn tighter, avoid collisions, jink when shot
+at from behind, and break off ("extend") from circling stalemates.
+
 ## Status
 
-Phases 1-3 of 8 done (engine core, input devices + Controls menu, combat).
-Next: real bots, FFA/team matches with a score limit, title and setup menus.
+Phases 1-4 of 8 done (engine, input + Controls menu, combat, single player).
+Next: homing missiles with lock-on.

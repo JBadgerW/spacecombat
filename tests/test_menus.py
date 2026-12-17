@@ -4,6 +4,7 @@ import pygame
 
 from spacecombat import config
 from spacecombat.__main__ import Game
+from spacecombat.match import MatchSetup
 
 
 def key(k):
@@ -16,7 +17,7 @@ def press(g, *keys):
 
 
 def test_rebind_key_through_menus_and_save(isolated_config):
-    g = Game(config.load(), drones=0, seed=1)
+    g = Game(config.load(), seed=1, start=MatchSetup(bots=1))
     try:
         g.handle_events()
         g.open_pause_menu()
@@ -44,9 +45,11 @@ def test_rebind_key_through_menus_and_save(isolated_config):
 def test_menus_render_every_screen(isolated_config):
     from spacecombat.ui.menus import (ControlsMenu, GamepadMenu, JoystickMenu,
                                       KeyboardMenu, MouseMenu, PauseMenu)
-    g = Game(config.load(), drones=2, seed=1)
+    from spacecombat.ui.menus import MatchOverMenu, SetupMenu, TitleMenu
+    g = Game(config.load(), seed=1, start=MatchSetup(bots=2))
     try:
-        for cls in (PauseMenu, ControlsMenu, KeyboardMenu, MouseMenu, JoystickMenu, GamepadMenu):
+        for cls in (TitleMenu, SetupMenu, PauseMenu, ControlsMenu, KeyboardMenu, MouseMenu,
+                    JoystickMenu, GamepadMenu):
             g.menus.push(cls(g))
             g.render(0.0)
             for _ in range(len(g.menus.screens[-1].items)):
@@ -57,5 +60,43 @@ def test_menus_render_every_screen(isolated_config):
         g.menus.screens[-1].selected = 3
         press(g, pygame.K_RETURN)
         assert g.menus.capture is None and "NO GAMEPAD" in g.menus.message
+    finally:
+        pygame.quit()
+
+
+def test_title_to_setup_to_match(isolated_config):
+    g = Game(config.load(), seed=3)
+    try:
+        press(g, pygame.K_RETURN)                          # SINGLE PLAYER
+        assert g.menus.screens[-1].title == "SINGLE PLAYER"
+        press(g, pygame.K_RIGHT)                           # MODE -> TEAMS
+        press(g, pygame.K_DOWN, pygame.K_DOWN, pygame.K_RIGHT)   # BOTS 3 -> 4
+        scr = g.menus.screens[-1]
+        assert scr.setup.mode == "team" and scr.setup.bots == 4
+        for _ in range(10):
+            if scr.current().label == "START MATCH":
+                break
+            press(g, pygame.K_DOWN)
+        press(g, pygame.K_RETURN)
+        assert g.state == "playing" and not g.menus.open
+        teams = sorted(s.team for s in g.world.ships.values())
+        assert teams == [1, 1, 2, 2, 2]     # player on red; the odd bot joins the other team
+        assert json.loads(config.config_path().read_text())["match"]["mode"] == "team"
+        g.render(0.0)
+    finally:
+        pygame.quit()
+
+
+def test_pilot_name_entry(isolated_config):
+    g = Game(config.load(), seed=3)
+    try:
+        press(g, pygame.K_DOWN, pygame.K_DOWN, pygame.K_RETURN)   # PILOT NAME
+        assert g.menus.capture and g.menus.capture.kind == "text"
+        for _ in range(10):
+            press(g, pygame.K_BACKSPACE)
+        for ch in "ace7":
+            g.menus.handle_event(pygame.event.Event(pygame.KEYDOWN, key=ord(ch), mod=0, unicode=ch, scancode=0))
+        press(g, pygame.K_RETURN)
+        assert g.cfg["player_name"] == "ACE7"
     finally:
         pygame.quit()

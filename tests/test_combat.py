@@ -75,7 +75,7 @@ def test_shields_regenerate_after_delay():
     w.damage(b, 40, a.id, b.pos, "laser", [])
     run(w, 60)
     assert b.shields == pytest.approx(60)       # still inside the regen delay
-    run(w, 60 * 6)
+    run(w, 60 * 25)
     assert b.shields == b.spec.max_shields
 
 

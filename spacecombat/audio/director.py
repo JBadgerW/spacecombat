@@ -10,6 +10,7 @@ from .synth import Sounds
 class AudioDirector:
     def __init__(self, sounds: Sounds):
         self.sounds = sounds
+        self.master = 1.0
         self._last_target = 0
 
     def _spatial(self, world, listener, pos) -> tuple[float, float]:
@@ -19,27 +20,31 @@ class AudioDirector:
         pan = float(np.clip((rel @ listener.R[0]) / max(dist, 1.0), -1, 1)) * 0.7
         return vol, pan
 
+    def _play(self, name: str, volume: float = 1.0, pan: float = 0.0) -> None:
+        self.sounds.play(name, volume * self.master, pan)
+
     def handle(self, events, world, player) -> None:
+        """`player` is the listener: the ship the camera is riding."""
         for e in events:
             if isinstance(e, LaserFired):
                 if e.ship_id == player.id:
-                    self.sounds.play("laser", 0.55)
+                    self._play("laser", 0.55)
                 else:
                     v, p = self._spatial(world, player, e.pos)
-                    self.sounds.play("laser", 0.4 * v, p)
+                    self._play("laser", 0.4 * v, p)
             elif isinstance(e, Hit):
                 if e.target_id == player.id:
-                    self.sounds.play("shield_hit", 0.9)
+                    self._play("shield_hit", 0.9)
                 elif e.attacker_id == player.id:
-                    self.sounds.play("hit", 0.6)
+                    self._play("hit", 0.6)
             elif isinstance(e, Killed):
                 if e.victim_id == player.id:
-                    self.sounds.play("explosion", 1.0)
+                    self._play("explosion", 1.0)
                 else:
                     v, p = self._spatial(world, player, e.pos)
-                    self.sounds.play("explosion", max(v, 0.15), p)
+                    self._play("explosion", max(v, 0.15), p)
             elif isinstance(e, Respawned) and e.ship_id == player.id:
-                self.sounds.play("respawn", 0.7)
+                self._play("respawn", 0.7)
         if player.alive and player.target_id != self._last_target and player.target_id:
-            self.sounds.play("blip")
+            self._play("blip")
         self._last_target = player.target_id

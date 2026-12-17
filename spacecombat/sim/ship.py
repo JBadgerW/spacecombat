@@ -27,8 +27,8 @@ class ShipSpec:
     throttle_rate: float = 0.7     # throttle fraction per second at full input
     radius: float = 20.0           # collision radius
     max_shields: float = 100.0
-    shield_regen: float = 12.0     # points / second ...
-    regen_delay: float = 3.0       # ... once this long has passed without a hit
+    shield_regen: float = 6.0      # points / second ...
+    regen_delay: float = 5.0       # ... once this long has passed without a hit
 
 
 @dataclass

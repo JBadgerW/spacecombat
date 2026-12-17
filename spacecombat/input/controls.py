@@ -23,11 +23,12 @@ class ControlState:
     fire: bool = False
     missile: bool = False
     target_cycle: bool = False
+    select_target: int = 0      # ask for this ship id as target (bots; 0 = none)
 
     def clamped(self) -> "ControlState":
         return ControlState(_clamp(self.pitch), _clamp(self.yaw), _clamp(self.roll),
                             _clamp(self.throttle), min(self.throttle_set, 1.0),
-                            self.fire, self.missile, self.target_cycle)
+                            self.fire, self.missile, self.target_cycle, self.select_target)
 
     @staticmethod
     def merge(*states: "ControlState") -> "ControlState":
@@ -47,4 +48,5 @@ class ControlState:
             out.fire |= s.fire
             out.missile |= s.missile
             out.target_cycle |= s.target_cycle
+            out.select_target = out.select_target or s.select_target
         return out.clamped()

@@ -13,6 +13,7 @@ import pygame
 
 from ..sim.aim import lead_point
 from ..sim.events import Hit, Killed, Respawned
+from ..sim.rules import TEAMS, standings, team_scores
 from ..sim.weapons import LASER
 from .models import PALETTE
 
@@ -87,7 +88,8 @@ class Hud:
 
     # ---- main draw ----------------------------------------------------------
     def draw(self, surf: pygame.Surface, world, player, camera, poses: dict, fps: float,
-             debug: bool, extra: list[str] = (), stick: tuple[float, float] | None = None):
+             debug: bool, extra: list[str] = (), stick: tuple[float, float] | None = None,
+             chase: bool = False):
         w, h = surf.get_size()
         cx, cy = w // 2, h // 2
 
@@ -100,8 +102,7 @@ class Hud:
         self._gauges(surf, player, w, h)
         self._score(surf, player, w)
 
-        for i, (msg, t) in enumerate(self.feed):
-            self.text(surf, msg, (cx, 22 + 20 * i), scale(HUD_GREEN, min(1.0, t)), center=True)
+        self.draw_feed(surf)
         for i, (msg, _) in enumerate(self.toasts):
             self.text(surf, msg, (cx, h - 170 - 22 * i), HUD_GREEN, center=True)
 
@@ -123,6 +124,44 @@ class Hud:
                      f"POS {player.pos[0]:6.0f} {player.pos[1]:6.0f} {player.pos[2]:6.0f}"] + list(extra)
             for i, s in enumerate(lines):
                 self.text(surf, s, (20, 60 + 18 * i), HUD_DIM)
+
+    def draw_feed(self, surf):
+        cx = surf.get_width() // 2
+        for i, (msg, t) in enumerate(self.feed):
+            self.text(surf, msg, (cx, 58 + 20 * i), scale(HUD_GREEN, min(1.0, t)), center=True)
+
+    def draw_match_status(self, surf, world, player):
+        """Top-center line: score race and time left."""
+        rules = world.rules
+        cx = surf.get_width() // 2
+        limit = f"FIRST TO {rules.score_limit}" if rules.score_limit else "NO SCORE LIMIT"
+        if rules.mode == TEAMS:
+            sc = team_scores(world)
+            status = f"RED {sc[1]}  :  {sc[2]} BLUE      {limit}"
+        else:
+            order = standings(world)
+            leader = order[0] if order else None
+            if leader is None or leader.kills == 0:
+                lead = "NO LEADER"
+            elif leader is player:
+                lead = "YOU LEAD"
+            else:
+                lead = f"LEADER {leader.name} {leader.kills}"
+            status = f"YOU {player.kills}      {lead}      {limit}"
+        if rules.time_limit > 0:
+            left = max(0.0, rules.time_limit - world.time)
+            status += f"      {int(left) // 60}:{int(left) % 60:02d}"
+        self.text(surf, status, (cx, 30), HUD_GREEN, center=True)
+
+    def draw_scoreboard(self, surf, lines: list[str]):
+        w, h = surf.get_size()
+        box = pygame.Surface((520, 40 + 20 * len(lines)), pygame.SRCALPHA)
+        box.fill((0, 0, 0, 200))
+        r = box.get_rect(center=(w // 2, h // 2))
+        surf.blit(box, r)
+        pygame.draw.rect(surf, HUD_DIM, r, 1)
+        for i, line in enumerate(lines):
+            self.text(surf, line, (r.x + 24, r.y + 20 + 20 * i), HUD_GREEN)
 
     # ---- pieces -------------------------------------------------------------
     def _crosshair(self, surf, cx, cy):
@@ -158,12 +197,13 @@ class Hud:
         arena = world.arena
         w, h = surf.get_size()
         ppos = poses[player.id][0]
+        cam_off = arena.delta(camera.pos, ppos)      # non-zero in chase view
         target = world.ships.get(player.target_id)
         for ship in world.enemies_of(player):
             pos = poses[ship.id][0]
             rel = arena.delta(ppos, pos)
             dist = float(np.linalg.norm(rel))
-            c = camera.to_camera(rel[None, :])[0]
+            c = camera.to_camera((rel + cam_off)[None, :])[0]
             is_target = ship is target
             if is_target:
                 self._target_info(surf, ship, dist, w, h)
@@ -186,7 +226,7 @@ class Hud:
             if is_target:
                 self.text(surf, f"{ship.name} {dist:4.0f}", (int(x) + size + 6, int(y) - size), col)
                 lead = lead_point(rel, ship.velocity, LASER.speed + player.speed)
-                lc = camera.to_camera(lead[None, :])[0]
+                lc = camera.to_camera((lead + cam_off)[None, :])[0]
                 if lc[2] > camera.near:
                     lx, ly = camera.project(lc[None, :])[0]
                     pts = [(lx, ly - 6), (lx + 6, ly), (lx, ly + 6), (lx - 6, ly)]
@@ -237,7 +277,7 @@ class Hud:
         self.text(surf, f"SECTOR {sx:+d} {sy:+d} {sz:+d}", (w - 20, 20), HUD_DIM, right=True)
 
     def _score(self, surf, player, w):
-        self.text(surf, f"KILLS {player.kills}   DEATHS {player.deaths}", (20, 20), HUD_GREEN)
+        self.text(surf, f"KILLS {player.kills}   DEATHS {player.deaths}", (20, 20), HUD_DIM)
 
     def _radar(self, surf, world, player, camera, poses, w, h):
         """Two discs: everything in front of you (left), everything behind (right).

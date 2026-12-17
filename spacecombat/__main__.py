@@ -1,8 +1,11 @@
 """Entry point: python -m spacecombat
 
-Sandbox: fly your ship around the wrap-around arena and shoot down a few
-wandering drones (real combat bots arrive in phase 4). Esc (or gamepad Start) opens the pause menu, which has Controls and
-Quit. P pauses, F3 toggles the debug overlay, F11 toggles fullscreen.
+The game starts at the title screen, with a bots-only battle playing behind
+it. Single Player sets up a match against bots (free-for-all or teams).
+
+In a match: Esc (or gamepad Start) pauses, F1 shows the scoreboard while
+held, V switches between cockpit and chase view, P pauses without a menu,
+F3 toggles the debug overlay, F11 toggles fullscreen.
 """
 from __future__ import annotations
 
@@ -12,29 +15,35 @@ import numpy as np
 import pygame
 
 from . import config
-from .ai.bot import WanderBot
 from .audio.director import AudioDirector
 from .audio.synth import Sounds
 from .input.manager import InputManager
+from .match import MatchSetup, build_match
 from .math3d import lerp_rotation
 from .render.camera import Camera
 from .render.effects import Effects
 from .render.hud import Hud
 from .render.models import DART, PALETTE
-from .sim.weapons import LASER
 from .render.starfield import NearStars, SkyStars
 from .render.wire import WireRenderer
-from .sim.arena import Arena
-from .sim.world import DT, World
+from .sim.events import Killed
+from .sim.rules import FFA, MatchOver, TEAMS
+from .sim.weapons import LASER
+from .sim.world import DT
 from .ui.menu import MenuStack
-from .ui.menus import PauseMenu
+from .ui.menus import MatchOverMenu, PauseMenu, TitleMenu, scoreboard_lines
 
 MAX_STEPS_PER_FRAME = 5
+DEMO_SETUP = MatchSetup(mode=FFA, bots=6, difficulty="normal", score_limit=0)
+CHASE_BACK, CHASE_UP = 175.0, 16.0      # chase camera offset behind/above the ship
+
+TITLE, PLAYING, OVER = "title", "playing", "over"
 
 
 class Game:
-    def __init__(self, cfg: dict, drones: int = 6, seed: int | None = None):
+    def __init__(self, cfg: dict, seed: int | None = None, start: MatchSetup | None = None):
         self.cfg = cfg
+        self.seed = seed
         v = cfg["video"]
         pygame.init()
         pygame.display.set_caption("Space Combat")
@@ -42,43 +51,85 @@ class Game:
         self.windowed_size = (v["width"], v["height"])
         self.screen = self._make_screen()
 
-        arena = Arena(cfg["game"]["arena_size"])
-        self.world = World(arena, seed=seed, view_range_fraction=cfg["game"]["view_range_fraction"])
-        self.player = self.world.add_ship("PLAYER", color=0)
-        self.bots = []
-        for i in range(drones):
-            s = self.world.add_ship(f"DRONE{i + 1}", color=1 + i % (len(PALETTE) - 1))
-            # Start a few drones close by so there is something to see right away.
-            if i < 3:
-                offset = self.player.R[2] * (300 + 150 * i) + self.player.R[0] * (i - 1) * 120
-                s.pos = arena.wrap(self.player.pos + offset)
-                s.R = self.player.R.copy()          # in formation, flying away from you
-                s.snap()
-                s.throttle = 0.3
-            self.bots.append(WanderBot(s.id, self.world.rng))
-
         w, h = self.screen.get_size()
-        self.camera = Camera(w, h, v["fov"], view_range=self.world.view_range)
-        self.wire = WireRenderer(self.camera, arena)
-        self.effects = Effects(arena)
-        self.audio = AudioDirector(Sounds(cfg["audio"]["volume"]))
-        self.pending_events: list = []
-        self.near_stars = NearStars(arena)
-        self.sky = SkyStars()
+        size = cfg["game"]["arena_size"]
+        self.camera = Camera(w, h, v["fov"], view_range=size * cfg["game"]["view_range_fraction"])
         self.hud = Hud()
         self.input = InputManager(cfg)
         self.menus = MenuStack(self.input)
         self.menus.on_close = self.resume
+        self.sounds = Sounds(cfg["audio"]["volume"])
+        self.audio = AudioDirector(self.sounds)
         self.clock = pygame.time.Clock()
         self.paused = False
         self.debug = False
+        self.chase_view = False
         self.running = True
         self.frame_dt = 0.0
+        self.acc = 0.0
+
+        self.state = TITLE
+        self.world = None
+        self.player = None
+        self.bots: list = []
+        self.view_id = 0                 # ship the camera rides on
+        if start is not None:
+            self.start_match(start)
+        else:
+            self.to_title()
+
+    # ---- match lifecycle ------------------------------------------------
+    def _load_world(self, setup: MatchSetup, player_name: str | None) -> None:
+        g = self.cfg["game"]
+        self.world, self.player, self.bots = build_match(
+            setup, player_name, g["arena_size"], g["view_range_fraction"], self.seed)
+        arena = self.world.arena
+        self.wire = WireRenderer(self.camera, arena)
+        self.effects = Effects(arena)
+        self.near_stars = NearStars(arena)
+        self.sky = SkyStars()
+        self.pending_events: list = []
+        self.hud.feed.clear()
+        self.hud.killed_by = ""
+        self.acc = 0.0
+        self.paused = False
+
+    def to_title(self) -> None:
+        """Back to the title screen, with a bots-only battle behind it."""
+        self.menus.screens.clear()
+        self.menus.capture = None
+        self._load_world(DEMO_SETUP, None)
+        self.state = TITLE
+        self.view_id = self.bots[0].ship_id
+        self.audio.master = 0.35
+        self.input.mouse.capture(False)
+        self.menus.push(TitleMenu(self))
+
+    def start_match(self, setup: MatchSetup) -> None:
+        self.menus.screens.clear()
+        self.menus.capture = None
+        self._load_world(setup, self.cfg["player_name"])
+        self.state = PLAYING
+        self.view_id = self.player.id
+        self.audio.master = 1.0
         self.input.mouse.capture(True)
+
+    def end_match(self, over: MatchOver) -> None:
+        self.state = OVER
+        self.input.mouse.capture(False)
+        p = self.player
+        if over.winner == "DRAW":
+            headline = "IT'S A DRAW"
+        elif over.winner_ship == p.id or (over.winner_team and over.winner_team == p.team):
+            headline = f"VICTORY - {over.winner} WINS"
+        else:
+            headline = f"DEFEAT - {over.winner} WINS"
+        self.menus.push(MatchOverMenu(self, over, headline))
 
     # ---- hooks used by the menus ---------------------------------------
     def resume(self) -> None:
-        self.input.mouse.capture(True)
+        if self.state == PLAYING:
+            self.input.mouse.capture(True)
 
     def quit(self) -> None:
         self.running = False
@@ -87,14 +138,20 @@ class Game:
         self.input.reconfigure(self.cfg)
 
     def open_pause_menu(self) -> None:
-        if not self.menus.open:
+        if self.state == PLAYING and not self.menus.open:
             self.input.mouse.capture(False)
             self.menus.push(PauseMenu(self))
 
+    # ---- window / events ----------------------------------------------
     def _make_screen(self):
         if self.fullscreen:
             return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
         return pygame.display.set_mode(self.windowed_size, pygame.RESIZABLE)
+
+    def toggle_fullscreen(self):
+        self.fullscreen = not self.fullscreen
+        self.screen = self._make_screen()
+        self.camera.resize(*self.screen.get_size())
 
     def handle_events(self):
         for e in pygame.event.get():
@@ -105,11 +162,10 @@ class Game:
                 self.running = False
             elif e.type == pygame.WINDOWFOCUSLOST:
                 self.open_pause_menu()
+            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
+                self.toggle_fullscreen()
             elif self.menus.open:
-                if e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
-                    self.toggle_fullscreen()
-                else:
-                    self.menus.handle_event(e)
+                self.menus.handle_event(e)
             elif e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_ESCAPE:
                     self.open_pause_menu()
@@ -117,24 +173,40 @@ class Game:
                     self.paused = not self.paused
                 elif e.key == pygame.K_F3:
                     self.debug = not self.debug
-                elif e.key == pygame.K_F11:
-                    self.toggle_fullscreen()
+                elif e.key == pygame.K_v:
+                    self.chase_view = not self.chase_view
             if e.type == pygame.VIDEORESIZE and not self.fullscreen:
                 self.camera.resize(*self.screen.get_size())
 
-    def toggle_fullscreen(self):
-        self.fullscreen = not self.fullscreen
-        self.screen = self._make_screen()
-        self.camera.resize(*self.screen.get_size())
+    def scoreboard_held(self) -> bool:
+        return self.state == PLAYING and not self.menus.open and pygame.key.get_pressed()[pygame.K_F1]
 
+    # ---- simulation -----------------------------------------------------
     def step_sim(self):
-        inputs = {self.player.id: self.input.read(DT)}
-        for b in self.bots:
-            inputs[b.ship_id] = b.think(self.world, DT)
-        events = self.world.step(inputs, DT)
+        world = self.world
+        inputs = {b.ship_id: b.think(world, DT) for b in self.bots}
+        if self.player is not None:
+            inputs[self.player.id] = self.input.read(DT)
+        events = world.step(inputs, DT)
         self.pending_events += events
+        if self.state == TITLE:
+            # Demo camera: when the ship we ride is destroyed, follow its killer.
+            for e in events:
+                if isinstance(e, Killed) and e.victim_id == self.view_id:
+                    killer = world.ships.get(e.killer_id)
+                    if killer is not None and killer.alive:
+                        self.view_id = killer.id
+        for e in events:
+            if isinstance(e, MatchOver) and self.state == PLAYING:
+                self.end_match(e)
         return events
 
+    def sim_running(self) -> bool:
+        if self.state == TITLE:
+            return True
+        return self.state == PLAYING and not self.paused and not self.menus.open
+
+    # ---- rendering --------------------------------------------------------
     def interp(self, ship, alpha: float):
         """Position/orientation between the last two sim ticks, wrap-aware."""
         arena = self.world.arena
@@ -145,21 +217,25 @@ class Game:
         surf = self.screen
         surf.fill((0, 0, 0))
         world = self.world
+        viewer = world.ships[self.view_id]
         events, self.pending_events = self.pending_events, []
         self.effects.handle(events, world.ships)
-        self.hud.handle(events, world, self.player.id)
-        self.audio.handle(events, world, self.player)
+        self.hud.handle(events, world, self.player.id if self.player else 0)
+        self.audio.handle(events, world, viewer)
         self.effects.update(self.frame_dt)
         self.hud.update(self.frame_dt)
 
         poses = {sid: self.interp(ship, alpha) for sid, ship in world.ships.items()}
-        cam_pos, cam_R = poses[self.player.id]
+        cam_pos, cam_R = poses[viewer.id]
+        chase = self.chase_view or self.state == TITLE
+        if chase:
+            cam_pos = world.arena.wrap(cam_pos - cam_R[2] * CHASE_BACK + cam_R[1] * CHASE_UP)
         self.camera.set_view(cam_pos, cam_R)
         self.sky.draw(surf, self.camera)
         self.near_stars.draw(surf, self.camera)
         self.wire.lines_drawn = 0
         for ship in world.ships.values():
-            if ship is self.player or not ship.alive:
+            if not ship.alive or (ship is viewer and not chase):
                 continue
             if ship.invulnerable > 0 and int(world.time * 10) % 2:
                 continue                                     # spawn shield blink
@@ -168,11 +244,19 @@ class Game:
             self.wire.draw_model(surf, DART, pos, R, color)
         self.draw_lasers(surf, alpha)
         self.effects.draw(surf, self.wire)
-        mouse = self.input.mouse
-        self.hud.draw(surf, world, self.player, self.camera, poses, self.clock.get_fps(), self.debug,
-                      [f"LINES {self.wire.lines_drawn}", f"TICK {world.tick}",
-                       f"LASERS {len(world.lasers)}"] + self.input.device_names(),
-                      stick=(mouse.stick_x, mouse.stick_y) if mouse.active else None)
+
+        if self.state == TITLE:
+            self.hud.draw_feed(surf)
+        else:
+            mouse = self.input.mouse
+            self.hud.draw(surf, world, self.player, self.camera, poses, self.clock.get_fps(), self.debug,
+                          [f"LINES {self.wire.lines_drawn}", f"TICK {world.tick}",
+                           f"LASERS {len(world.lasers)}"] + self.input.device_names(),
+                          stick=(mouse.stick_x, mouse.stick_y) if mouse.active and not chase else None,
+                          chase=chase)
+            self.hud.draw_match_status(surf, world, self.player)
+            if self.scoreboard_held():
+                self.hud.draw_scoreboard(surf, scoreboard_lines(world, self.player.id))
         if self.paused and not self.menus.open:
             w, h = surf.get_size()
             self.hud.text(surf, "PAUSED", (w // 2, h // 3), big=True, center=True)
@@ -192,36 +276,53 @@ class Game:
                   if o in self.world.ships else (255, 255, 255) for o in lz.owner.tolist()]
         self.wire.draw_segments(surf, centers, half, colors)
 
+    # ---- main loop --------------------------------------------------------
+    def frame(self, dt: float) -> None:
+        """One frame of the main loop (split out so tests can drive it)."""
+        self.frame_dt = dt
+        self.handle_events()
+        if self.menus.open:
+            self.menus.update(dt)
+        elif "start" in self.input.nav_events(dt):
+            self.open_pause_menu()
+        if self.sim_running():
+            self.acc += min(dt, DT * MAX_STEPS_PER_FRAME)
+            while self.acc >= DT and self.running:
+                self.step_sim()
+                self.acc -= DT
+        if self.running:
+            self.render(self.acc / DT)
+
     def run(self):
-        acc = 0.0
         max_fps = self.cfg["video"]["max_fps"]
         while self.running:
-            frame = self.clock.tick(max_fps) / 1000.0
-            self.frame_dt = frame
-            self.handle_events()
-            if self.menus.open:
-                self.menus.update(frame)
-            elif "start" in self.input.nav_events(frame):
-                self.open_pause_menu()
-            if not self.paused and not self.menus.open:
-                acc += min(frame, DT * MAX_STEPS_PER_FRAME)
-                while acc >= DT:
-                    self.step_sim()
-                    acc -= DT
-            self.render(acc / DT)
+            self.frame(self.clock.tick(max_fps) / 1000.0)
         pygame.quit()
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="spacecombat", description="Arcade 3D wireframe space combat")
-    ap.add_argument("--drones", type=int, default=6, help="number of wandering drones (phase 1 sandbox)")
+    ap.add_argument("--quick", action="store_true",
+                    help="skip the title screen and start a match with your last settings")
+    ap.add_argument("--bots", type=int, help="number of bots (with --quick)")
+    ap.add_argument("--difficulty", choices=["drones", "easy", "normal", "ace"])
+    ap.add_argument("--teams", action="store_true", help="team match (with --quick)")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--fullscreen", action="store_true")
     args = ap.parse_args(argv)
     cfg = config.load()
     if args.fullscreen:
         cfg["video"]["fullscreen"] = True
-    Game(cfg, drones=args.drones, seed=args.seed).run()
+    start = None
+    if args.quick or args.bots or args.difficulty or args.teams:
+        start = MatchSetup.from_cfg(cfg["match"])
+        if args.bots:
+            start.bots = args.bots
+        if args.difficulty:
+            start.difficulty = args.difficulty
+        if args.teams:
+            start.mode = TEAMS
+    Game(cfg, seed=args.seed, start=start).run()
 
 
 if __name__ == "__main__":

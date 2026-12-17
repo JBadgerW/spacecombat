@@ -101,11 +101,13 @@ class Screen:
 class Capture:
     """Waiting for the player to press/move something to bind."""
     prompt: str
-    kind: str                       # "key", "mouse", "joy_button", "joy_axis"
+    kind: str                       # "key", "mouse", "joy_button", "joy_axis", "text"
     callback: Callable[[object], None]
     device_kind: str = ""           # for joystick captures: "joystick" or "gamepad"
     baseline_buttons: set = field(default_factory=set)
     baseline_axes: dict = field(default_factory=dict)
+    text: str = ""                  # for "text": what has been typed so far
+    max_len: int = 12
 
 
 class MenuStack:
@@ -160,6 +162,10 @@ class MenuStack:
                     cap.baseline_axes[(d.instance_id, k)] = d.axis(k)
         self.capture = cap
 
+    def begin_text(self, prompt: str, initial: str, callback, max_len: int = 12) -> None:
+        """Let the player type a short name (letters, digits, - and _)."""
+        self.capture = Capture(prompt, "text", callback, text=initial, max_len=max_len)
+
     def _capture_devices(self, kind: str):
         return [d for d in self.input.devices.values() if d.kind == kind]
 
@@ -196,6 +202,15 @@ class MenuStack:
             if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
                 self.capture = None
                 self.notify("CANCELLED", 1.5)
+            elif self.capture.kind == "text" and e.type == pygame.KEYDOWN:
+                cap = self.capture
+                if e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    if cap.text.strip():
+                        self._finish_capture(cap.text.strip())
+                elif e.key == pygame.K_BACKSPACE:
+                    cap.text = cap.text[:-1]
+                elif e.unicode and (e.unicode.isalnum() or e.unicode in "-_ ") and len(cap.text) < cap.max_len:
+                    cap.text += e.unicode.upper()
             elif self.capture.kind == "key" and e.type == pygame.KEYDOWN:
                 self._finish_capture(e.key)
             elif self.capture.kind == "mouse" and e.type == pygame.MOUSEBUTTONDOWN:
@@ -275,10 +290,12 @@ class MenuStack:
         surf.blit(shade, (0, 0))
         scr = self.screens[-1]
         self._blit(surf, self.big, scr.title, GREEN, (w // 2, 50), "midtop")
+        if getattr(scr, "subtitle", ""):
+            self._blit(surf, self.font, scr.subtitle, DIM, (w // 2, 96), "midtop")
 
         n = len(scr.items)
         row = 30 if n <= 16 else max(20, (h - 220) // n)
-        y = max(120, (h - n * row) // 2 - 20)
+        y = max(140, (h - n * row) // 2 - 20)
         lx, vx = w // 2 - 320, w // 2 + 60
         scr.rects = []
         for i, it in enumerate(scr.items):
@@ -304,8 +321,12 @@ class MenuStack:
 
         hint = scr.current().hint if scr.items else ""
         if self.capture:
-            self._blit(surf, self.font, self.capture.prompt, WARN, (w // 2, h - 110), "midtop")
-            self._blit(surf, self.small, "ESC: CANCEL", DIM, (w // 2, h - 80), "midtop")
+            prompt = self.capture.prompt
+            if self.capture.kind == "text":
+                prompt += ": " + self.capture.text + "_"
+            self._blit(surf, self.font, prompt, WARN, (w // 2, h - 110), "midtop")
+            self._blit(surf, self.small, "ENTER: OK   ESC: CANCEL" if self.capture.kind == "text"
+                       else "ESC: CANCEL", DIM, (w // 2, h - 80), "midtop")
         elif hint:
             self._blit(surf, self.small, hint, DIM, (w // 2, h - 90), "midtop")
         if self.message_time > 0:

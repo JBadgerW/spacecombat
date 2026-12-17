@@ -13,6 +13,7 @@ from ..input.controls import ControlState
 from ..math3d import random_rotation
 from .arena import Arena
 from .collision import spheres_overlap
+from .rules import MatchRules, check_end
 from .events import Hit, Killed, LaserFired, Respawned
 from .ship import Ship
 from .weapons import LASER, LaserBank
@@ -29,8 +30,10 @@ SPAWN_CANDIDATES = 24
 
 class World:
     def __init__(self, arena: Arena | None = None, seed: int | None = None,
-                 view_range_fraction: float = 0.45):
+                 view_range_fraction: float = 0.45, rules: MatchRules | None = None):
         self.arena = arena or Arena()
+        self.rules = rules or MatchRules(score_limit=0)
+        self.over = None                 # MatchOver once the match has ended
         self.rng = np.random.default_rng(seed)
         self.view_range = self.arena.size * view_range_fraction
         self.ships: dict[int, Ship] = {}
@@ -90,6 +93,11 @@ class World:
     def _update_target(self, ship: Ship, ctl: ControlState) -> None:
         pressed = ctl.target_cycle and not ship.cycle_held
         ship.cycle_held = ctl.target_cycle
+        if ctl.select_target:
+            chosen = self.ships.get(ctl.select_target)
+            if chosen is not None and chosen.alive and self.is_enemy(ship, chosen):
+                ship.target_id = chosen.id
+                return
         cur = self.ships.get(ship.target_id)
         valid = cur is not None and cur.alive and self.is_enemy(ship, cur)
         if pressed or not valid:
@@ -150,8 +158,13 @@ class World:
         events.append(LaserFired(ship.id, pos))
 
     def step(self, inputs: dict[int, ControlState], dt: float = DT) -> list:
-        """Advance one tick and return the events that happened."""
+        """Advance one tick and return the events that happened.
+
+        Once the match is over the world stands still.
+        """
         events: list = []
+        if self.over:
+            return events
         idle = ControlState()
         ships = list(self.ships.values())
 
@@ -181,6 +194,10 @@ class World:
 
         self.time += dt
         self.tick += 1
+        over = check_end(self)
+        if over:
+            self.over = over
+            events.append(over)
         return events
 
     def _ram_checks(self, ships: list[Ship], dt: float, events: list) -> None:

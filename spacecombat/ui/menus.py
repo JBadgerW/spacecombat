@@ -1,9 +1,11 @@
-"""Game menus: pause menu and the Controls screens."""
+"""Game menus: title, match setup, pause, match over, and the Controls screens."""
 from __future__ import annotations
 
 import pygame
 
 from .. import config
+from ..match import MAX_SHIPS, MatchSetup
+from ..sim.rules import TEAM_NAMES, TEAMS, standings, team_scores
 from .menu import Item, Screen, spacer
 
 ACTION_LABELS = {
@@ -26,9 +28,117 @@ class App:
     cfg: dict
     input: object
 
+    world: object
+
     def resume(self) -> None: ...
     def quit(self) -> None: ...
     def settings_changed(self) -> None: ...
+    def start_match(self, setup: MatchSetup) -> None: ...
+    def to_title(self) -> None: ...
+
+
+DIFFICULTY_CHOICES = ["drones", "easy", "normal", "ace"]
+DIFFICULTY_NAMES = {"drones": "TARGET DRONES", "easy": "EASY", "normal": "NORMAL", "ace": "ACE"}
+SCORE_CHOICES = [5, 10, 15, 20, 25, 30, 40, 50, 0]
+TIME_CHOICES = [0, 3, 5, 10, 15, 20, 30]
+
+
+def cycle(choices: list, current, d: int):
+    i = choices.index(current) if current in choices else 0
+    return choices[(i + d) % len(choices)]
+
+
+def scoreboard_lines(world, player_id: int = 0) -> list[str]:
+    lines = []
+    if world.rules.mode == TEAMS:
+        sc = team_scores(world)
+        lines.append(f"RED {sc[1]}   -   BLUE {sc[2]}")
+        lines.append("")
+    lines.append(f"{'PILOT':<14}{'TEAM':<7}{'KILLS':>6}{'DEATHS':>8}")
+    for s in standings(world):
+        mark = " <" if s.id == player_id else ""
+        team = TEAM_NAMES.get(s.team, "")
+        lines.append(f"{s.name:<14}{team:<7}{s.kills:>6}{s.deaths:>8}{mark}")
+    return lines
+
+
+# --------------------------------------------------------------------------
+class TitleMenu(Screen):
+    title = "SPACE COMBAT"
+    subtitle = "A WIREFRAME DOGFIGHT IN A WRAP-AROUND ARENA"
+
+    def __init__(self, app: App):
+        super().__init__()
+        self.app = app
+
+    def build(self):
+        a = self.app
+        self.items = [
+            Item("SINGLE PLAYER", on_select=lambda: self.stack.push(SetupMenu(a))),
+            Item("LAN GAME", value=lambda: "COMING IN PHASE 6",
+                 on_select=lambda: self.stack.notify("LAN PLAY ARRIVES IN PHASE 6")),
+            Item("PILOT NAME", value=lambda: a.cfg["player_name"],
+                 on_select=lambda: self.stack.begin_text("PILOT NAME", a.cfg["player_name"], self.set_name)),
+            Item("CONTROLS", on_select=lambda: self.stack.push(ControlsMenu(a))),
+            Item("QUIT", on_select=a.quit),
+        ]
+
+    def set_name(self, name: str):
+        self.app.cfg["player_name"] = name
+        config.save(self.app.cfg)
+
+    def back(self):
+        pass                      # the title screen is the bottom of the stack
+
+    def footer(self):
+        return "ARROWS / STICK: MOVE   ENTER / A: SELECT"
+
+
+class SetupMenu(Screen):
+    title = "SINGLE PLAYER"
+
+    def __init__(self, app: App):
+        super().__init__()
+        self.app = app
+        self.setup = MatchSetup.from_cfg(app.cfg["match"])
+
+    def _set(self, **kw):
+        for k, v in kw.items():
+            setattr(self.setup, k, v)
+
+    def build(self):
+        st = self.setup
+        team = st.mode == TEAMS
+        self.items = [
+            Item("MODE", value=lambda: "TEAMS" if st.mode == TEAMS else "FREE-FOR-ALL",
+                 on_adjust=lambda d: self._set(mode="ffa" if st.mode == TEAMS else TEAMS)),
+        ]
+        if team:
+            self.items.append(Item("YOUR TEAM", value=lambda: TEAM_NAMES[st.player_team],
+                                   on_adjust=lambda d: self._set(player_team=3 - st.player_team)))
+        self.items += [
+            Item("OPPONENTS" if not team else "BOTS", value=lambda: str(st.bots),
+                 on_adjust=lambda d: self._set(bots=(st.bots - 1 + d) % (MAX_SHIPS - 1) + 1),
+                 hint="Bots in the match (up to 7, for 8 ships in all)"),
+            Item("DIFFICULTY", value=lambda: DIFFICULTY_NAMES[st.difficulty],
+                 on_adjust=lambda d: self._set(difficulty=cycle(DIFFICULTY_CHOICES, st.difficulty, d)),
+                 hint="TARGET DRONES don't shoot back: good for practice"),
+            Item("SCORE LIMIT", value=lambda: str(st.score_limit) if st.score_limit else "NONE",
+                 on_adjust=lambda d: self._set(score_limit=cycle(SCORE_CHOICES, st.score_limit, d)),
+                 hint="Kills to win" + (" (whole team)" if team else "")),
+            Item("TIME LIMIT", value=lambda: f"{st.time_limit_min} MIN" if st.time_limit_min else "NONE",
+                 on_adjust=lambda d: self._set(time_limit_min=cycle(TIME_CHOICES, st.time_limit_min, d))),
+            spacer(),
+            Item("START MATCH", on_select=self.start),
+            Item("BACK", on_select=self.back),
+        ]
+
+    def start(self):
+        if self.setup.score_limit == 0 and self.setup.time_limit_min == 0:
+            self.stack.notify("NO SCORE OR TIME LIMIT: END THE MATCH FROM THE PAUSE MENU", 3.0)
+        self.app.cfg["match"] = self.setup.to_cfg()
+        config.save(self.app.cfg)
+        self.app.start_match(self.setup)
 
 
 # --------------------------------------------------------------------------
@@ -43,11 +153,39 @@ class PauseMenu(Screen):
         self.items = [
             Item("RESUME", on_select=self.stack.close_all),
             Item("CONTROLS", on_select=lambda: self.stack.push(ControlsMenu(self.app))),
+            Item("END MATCH", on_select=self.app.to_title),
             Item("QUIT GAME", on_select=self.app.quit),
         ]
 
+    def extra_lines(self):
+        return [""] + scoreboard_lines(self.app.world, getattr(self.app.player, "id", 0))
+
     def back(self):
         self.stack.close_all()
+
+
+class MatchOverMenu(Screen):
+    title = "MATCH OVER"
+
+    def __init__(self, app: App, over, headline: str):
+        super().__init__()
+        self.app = app
+        self.over = over
+        self.subtitle = headline
+
+    def build(self):
+        self.items = [
+            Item("PLAY AGAIN", on_select=lambda: self.app.start_match(
+                MatchSetup.from_cfg(self.app.cfg["match"]))),
+            Item("MAIN MENU", on_select=self.app.to_title),
+            Item("QUIT", on_select=self.app.quit),
+        ]
+
+    def extra_lines(self):
+        return [""] + scoreboard_lines(self.app.world, getattr(self.app.player, "id", 0))
+
+    def back(self):
+        self.app.to_title()
 
 
 # --------------------------------------------------------------------------
