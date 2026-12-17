@@ -20,6 +20,7 @@ class MatchSetup:
     time_limit_min: int = 0         # 0 = none
     player_team: int = 1            # team mode only: 1 red, 2 blue
     capitals: bool = False          # team mode only: each team defends a capital ship
+    powerups: bool = False          # pickups float in the arena
 
     @property
     def has_capitals(self) -> bool:
@@ -38,11 +39,13 @@ def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | Non
                 seed: int | None = None, aim_assist: float = 0.0):
     """Returns (world, player_ship_or_None, bots). player_name None = bots only (demo)."""
     rules = MatchRules(setup.mode, setup.score_limit, setup.time_limit_min * 60.0,
-                       capitals=setup.has_capitals)
+                       capitals=setup.has_capitals, powerups=setup.powerups)
     world = World(seed=seed, rules=rules, tuning=tuning)
     if setup.has_capitals:
         for team in (1, 2):
             world.add_capital(team)
+    if setup.powerups:
+        world.setup_powerups()
     n_bots = max(0, min(setup.bots, MAX_SHIPS - (1 if player_name else 0)))
 
     player = None

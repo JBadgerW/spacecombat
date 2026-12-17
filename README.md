@@ -96,6 +96,20 @@ in a straight line, half an arena away from the other one.
 - Top left: both carriers' hull gauges. You're warned when yours is under
   attack. On the radar a carrier is a bar.
 
+## Power-ups (match option)
+
+Turn on **Power-ups** in match setup (any mode). Eight spinning wireframe
+pickups float around the arena; fly through one to take it:
+
+- **Cyan diamond, shields:** recharged to full at once.
+- **Yellow cube, rapid fire:** twice the fire rate for 10 seconds (the
+  countdown shows next to your missiles).
+- **Orange pyramid, missiles:** rack refilled.
+
+A taken power-up reappears somewhere else 12 seconds later, as a random kind.
+They show on the radar as small crosses when within visual range. Bots grab
+them when they need one, or when one is close and no fight is.
+
 ## Missiles
 
 - You carry 4 (restocked when you respawn). Keep your target within about
@@ -158,4 +172,4 @@ Options (title screen or the in-game menu) changes things right away:
 
 Phases 1-7 of 8 done (engine, input + Controls menu, combat, single player,
 missiles, LAN, polish). Phase 8, optional match features: capital ships
-done; next power-ups, then asteroids, then a reference grid.
+and power-ups done; next asteroids, then a reference grid.

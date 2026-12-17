@@ -186,6 +186,7 @@ class ClientSession:
             st = P.ship_from_wire(w)
             states[st["id"]] = st
         missiles = [P.missile_from_wire(m) for m in body["missiles"]]
+        self.world.powerups = [P.powerup_from_wire(p) for p in body.get("pw", [])]
         if self.snaps and t <= self.snaps[-1][0]:
             return                                       # old or duplicate
         self.snaps.append((t, states, missiles))
@@ -243,7 +244,7 @@ class ClientSession:
         speed = laser.speed + ship.speed
         vel = w._assisted_aim(ship, pos, speed) * speed
         w.lasers.add(pos, vel, ship.id, ship.team, laser.life)
-        self.fire_cooldown = laser.cooldown
+        self.fire_cooldown = laser.cooldown * (w.tuning.powerup.rapid_factor if ship.rapid > 0 else 1.0)
 
     # ---- per frame ---------------------------------------------------------------
     def update_render(self, dt: float) -> list:

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import math
 
 import numpy as np
 import pygame
@@ -31,7 +32,7 @@ from .render.effects import Effects
 from .render import vecfont
 from .render.glow import Glow
 from .render.hud import Hud
-from .render.models import CAPITAL, DART, MISSILE_MODEL, PALETTE
+from .render.models import CAPITAL, DART, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS
 from .render.starfield import NearStars, SkyStars
 from .render.wire import WireRenderer
 from .sim.events import Killed
@@ -398,6 +399,7 @@ class Game:
             pos, R = poses[ship.id]
             color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
             self.wire.draw_model(surf, CAPITAL if ship.is_capital else DART, pos, R, color)
+        self.draw_powerups(surf)
         self.draw_lasers(surf, alpha)
         self.draw_missiles(surf, alpha)
         self.effects.draw(surf, self.wire)
@@ -420,6 +422,17 @@ class Game:
         self.menus.draw(surf)
         self.glow.apply(surf)
         pygame.display.flip()
+
+    def draw_powerups(self, surf):
+        """Power-ups spin slowly in place, each kind its own shape and colour."""
+        t = self.world.time
+        for pu in self.world.powerups:
+            a, b = t * 1.3 + pu.id, t * 0.7 + pu.id * 2
+            ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+            spin = np.array([[ca, 0, -sa], [0, 1, 0], [sa, 0, ca]])
+            tilt = np.array([[1, 0, 0], [0, cb, sb], [0, -sb, cb]])
+            self.wire.draw_model(surf, POWERUP_MODELS[pu.kind], pu.pos, spin @ tilt,
+                                 POWERUP_COLORS[pu.kind])
 
     def draw_lasers(self, surf, alpha: float):
         lz = self.world.lasers

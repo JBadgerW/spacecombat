@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..sim.events import Hit, Killed, LaserFired, MissileFired, MissileGone, Respawned
+from ..sim.events import Hit, Killed, LaserFired, MissileFired, MissileGone, PowerupTaken, Respawned
 from .synth import Sounds
 
 
@@ -54,6 +54,12 @@ class AudioDirector:
             elif isinstance(e, MissileGone):
                 v, p = self._spatial(world, player, e.pos)
                 self._play("hit", 0.4 * v, p)
+            elif isinstance(e, PowerupTaken):
+                if e.ship_id == player.id:
+                    self._play("pickup", 0.8)
+                else:
+                    v, p = self._spatial(world, player, e.pos)
+                    self._play("pickup", 0.35 * v, p)
             elif isinstance(e, Respawned) and e.ship_id == player.id:
                 self._play("respawn", 0.7)
         if player.alive and player.target_id != self._last_target and player.target_id:

@@ -46,6 +46,13 @@ class MissileFired:
 
 
 @dataclass
+class PowerupTaken:
+    ship_id: int
+    kind: str               # "shield", "rapid" or "missiles"
+    pos: np.ndarray
+
+
+@dataclass
 class MissileGone:
     """A missile ran out of fuel (hits are reported as Hit events)."""
     pos: np.ndarray

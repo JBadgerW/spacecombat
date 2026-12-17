@@ -74,6 +74,9 @@ def make_waves(seed: int = 9) -> dict[str, np.ndarray]:
     # Incoming missile: two-tone warble.
     s = np.concatenate([_sweep(700, 700, 0.12, "square"), _sweep(520, 520, 0.12, "square")])
     w["alarm"] = s * _env(len(s), 0.02, 0.3) * 0.3
+    # Power-up: quick bright upward chirp, two notes.
+    s = np.concatenate([_sweep(660, 990, 0.07, "square"), _sweep(990, 1760, 0.10, "sine")])
+    w["pickup"] = s * _env(len(s), 0.02, 0.9) * 0.4
     return w
 
 

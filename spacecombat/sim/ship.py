@@ -67,6 +67,7 @@ class Ship:
     lock_progress: float = 0.0     # 0..1; 1 = locked on target_id
     incoming: int = 0              # missiles currently homing on this ship
     turret_cd: list = field(default_factory=list)   # capital ships: per-turret cooldowns
+    rapid: float = 0.0             # seconds of rapid fire left (power-up)
 
     def __post_init__(self):
         self.shields = self.spec.max_shields

@@ -109,6 +109,7 @@ class CombatBot:
         # In Capital Ships matches, raiders go after the enemy capital ship;
         # the rest mostly fight fighters (and defend their own).
         self.raider = ship_id % 3 == 0
+        self.goal_powerup = 0       # id of a power-up we're flying to (0 = none)
 
     # ---- perception -------------------------------------------------------
     def _threat(self, world, ship):
@@ -150,6 +151,7 @@ class CombatBot:
             self.error = self.rng.normal(size=3) * sk.aim_error
         else:
             self.seen_pos = None
+        self.goal_powerup = self._pick_powerup(world, ship, target)
         under_fire = ship.since_hit < 1.5
         if (target is not None and ship.lock_progress >= 1.0 and ship.missiles > 0
                 and float(np.linalg.norm(world.arena.delta(ship.pos, target.pos))) > 350
@@ -160,6 +162,22 @@ class CombatBot:
             self.evading = float(self.rng.uniform(0.8, 1.8))
             self.jink = (float(self.rng.choice([-1, 1])), float(self.rng.uniform(-0.6, 0.6)),
                          float(self.rng.choice([-1, 1])))
+
+    def _pick_powerup(self, world, ship, target) -> int:
+        """A power-up worth a detour: one we need, or one close by when no fight is."""
+        if not world.powerups:
+            return 0
+        fight = (float(np.linalg.norm(world.arena.delta(ship.pos, target.pos)))
+                 if target is not None else 1e9)
+        best, best_d = 0, 1e9
+        for pu in world.powerups:
+            d = float(np.linalg.norm(world.arena.delta(ship.pos, pu.pos)))
+            need = ((pu.kind == "shield" and ship.shields < 0.5 * ship.spec.max_shields)
+                    or (pu.kind == "missiles" and ship.missiles == 0))
+            if (need and d < 1600) or (d < 900 and fight > 900):
+                if d < best_d:
+                    best, best_d = pu.id, d
+        return best
 
     # ---- decision ---------------------------------------------------------
     def think(self, world, dt: float) -> ControlState:
@@ -227,6 +245,15 @@ class CombatBot:
         if self.extending > 0:
             self.extending -= dt
             return ControlState(roll=0.0, throttle=1.0, select_target=self.target_id)
+
+        if self.goal_powerup:
+            pu = next((p for p in world.powerups if p.id == self.goal_powerup), None)
+            if pu is None:
+                self.goal_powerup = 0
+            else:
+                rel = arena.delta(ship.pos, pu.pos)
+                p, y, r = steer_toward(ship, rel / max(float(np.linalg.norm(rel)), 1e-6), sk.gain)
+                return ControlState(pitch=p, yaw=y, roll=r, throttle=1.0, select_target=self.target_id)
 
         if self.seen_pos is None:
             # Nobody to fight: cruise in a lazy curve.

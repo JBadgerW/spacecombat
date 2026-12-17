@@ -240,12 +240,14 @@ class HostSession:
             return
         ships = [P.ship_to_wire(s) for s in w.ships.values()]
         missiles = [P.missile_to_wire(m) for m in w.missiles]
+        powerups = [P.powerup_to_wire(p) for p in w.powerups]
         oldest_needed = min(p.ack_events for p in self.players.values())
         self.log = [e for e in self.log if e[0] > oldest_needed]
         for p in self.players.values():
             evs = [[seq, round(t, 3), wire] for seq, t, wire in self.log if seq > p.ack_events]
             body = {"tick": w.tick, "time": round(w.time, 4), "ack": p.applied_seq,
-                    "ships": ships, "missiles": missiles, "ev": evs[:MAX_EVENTS_PER_PACKET]}
+                    "ships": ships, "missiles": missiles, "pw": powerups,
+                    "ev": evs[:MAX_EVENTS_PER_PACKET]}
             self._send(p.addr, P.SNAPSHOT, body)
 
     def close(self) -> None:

@@ -24,7 +24,7 @@ from ..sim import events as ev
 from ..sim.rules import MatchOver
 
 MAGIC = b"SC"
-VERSION = 1
+VERSION = 2
 GAME_PORT = 47800
 DISCOVERY_PORT = 47801
 MAX_PACKET = 65000
@@ -90,25 +90,35 @@ def controls_from_wire(w) -> ControlState:
 
 # ---- ships ----------------------------------------------------------------
 SHIP_FIELDS = ("alive", "throttle", "shields", "kills", "deaths", "missiles", "lock_progress",
-               "incoming", "target_id", "invulnerable", "respawn_timer", "last_hit_time")
+               "incoming", "target_id", "invulnerable", "respawn_timer", "last_hit_time", "rapid")
 
 
 def ship_to_wire(s) -> list:
     return [s.id, _v(s.pos), rot_to_wire(s.R), _v(s.ang_vel, 4), s.sector.tolist(),
             int(s.alive), round(s.throttle, 4), round(s.shields, 2), s.kills, s.deaths, s.missiles,
             round(s.lock_progress, 3), s.incoming, s.target_id, round(s.invulnerable, 2),
-            round(s.respawn_timer, 2), round(s.last_hit_time, 3)]
+            round(s.respawn_timer, 2), round(s.last_hit_time, 3), round(s.rapid, 2)]
 
 
 def ship_from_wire(w) -> dict:
     (sid, pos, rot, ang, sector, alive, throttle, shields, kills, deaths, missiles, lock, incoming,
-     target, invuln, respawn, last_hit) = w
+     target, invuln, respawn, last_hit, rapid) = w
     return {"id": int(sid), "pos": _arr(pos), "R": rot_from_wire(rot), "ang_vel": _arr(ang),
             "sector": np.array(sector, dtype=int), "alive": bool(alive), "throttle": float(throttle),
             "shields": float(shields), "kills": int(kills), "deaths": int(deaths),
             "missiles": int(missiles), "lock_progress": float(lock), "incoming": int(incoming),
             "target_id": int(target), "invulnerable": float(invuln), "respawn_timer": float(respawn),
-            "last_hit_time": float(last_hit)}
+            "last_hit_time": float(last_hit), "rapid": float(rapid)}
+
+
+# ---- power-ups ------------------------------------------------------------
+def powerup_to_wire(p) -> list:
+    return [p.id, p.kind, _v(p.pos, 1)]
+
+
+def powerup_from_wire(w):
+    from ..sim.powerups import Powerup
+    return Powerup(int(w[0]), str(w[1]), _arr(w[2]))
 
 
 def roster_entry(s, is_bot: bool) -> list:
@@ -143,6 +153,8 @@ def event_to_wire(e) -> list | None:
         return ["M", e.ship_id, e.target_id, _v(e.pos)]
     if isinstance(e, ev.MissileGone):
         return ["G", _v(e.pos)]
+    if isinstance(e, ev.PowerupTaken):
+        return ["U", e.ship_id, e.kind, _v(e.pos, 1)]
     if isinstance(e, MatchOver):
         return ["O", e.winner, e.winner_ship, e.winner_team]
     return None
@@ -163,6 +175,8 @@ def event_from_wire(w):
         return ev.MissileFired(int(w[1]), int(w[2]), _arr(w[3]))
     if kind == "G":
         return ev.MissileGone(_arr(w[1]))
+    if kind == "U":
+        return ev.PowerupTaken(int(w[1]), str(w[2]), _arr(w[3]))
     if kind == "O":
         return MatchOver(str(w[1]), int(w[2]), int(w[3]))
     raise ProtocolError(f"unknown event {kind!r}")

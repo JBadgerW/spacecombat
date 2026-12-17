@@ -16,7 +16,8 @@ from .arena import Arena
 from .capital import hull_centers
 from .collision import segments_hit_sphere, spheres_overlap
 from .rules import TEAM_COLORS, TEAM_NAMES, MatchRules, check_end, fighters
-from .events import Hit, Killed, LaserFired, MissileFired, MissileGone, Respawned
+from .events import Hit, Killed, LaserFired, MissileFired, MissileGone, PowerupTaken, Respawned
+from .powerups import KINDS, Powerup
 from .ship import Ship
 from .tuning import Tuning
 from .weapons import LaserBank, Missile, turn_toward
@@ -52,6 +53,9 @@ class World:
         self._next_id = 1
         self._ram_cooldowns: dict[tuple[int, int], float] = {}
         self._hull_cache: dict[int, tuple] = {}      # capital id -> (tick, pos, centres)
+        self.powerups: list[Powerup] = []
+        self._powerup_due: list[float] = []          # times at which taken ones reappear
+        self._next_powerup = 1
 
     # ---- ships ----------------------------------------------------------
     def add_ship(self, name: str, team: int = 0, color: int = 0,
@@ -145,6 +149,61 @@ class World:
                 best, best_d = p, d
         return best
 
+    # ---- power-ups ------------------------------------------------------
+    def setup_powerups(self) -> None:
+        """Scatter the match's power-ups (call after any capital ships exist)."""
+        self.powerups = []
+        self._powerup_due = []
+        for _ in range(self.tuning.powerup.count):
+            self._place_powerup()
+
+    def _place_powerup(self) -> None:
+        spec = self.tuning.powerup
+        caps = [s.pos for s in self.ships.values() if s.is_capital]
+        pos = self.arena.random_point(self.rng)
+        for _ in range(20):
+            if not caps or float(self.arena.distance(pos, np.array(caps)).min()) > spec.clearance:
+                break
+            pos = self.arena.random_point(self.rng)
+        kind = KINDS[int(self.rng.integers(len(KINDS)))]
+        self.powerups.append(Powerup(self._next_powerup, kind, pos))
+        self._next_powerup += 1
+
+    def _step_powerups(self, dt: float, events: list) -> None:
+        if not self.rules.powerups:
+            return
+        due = [t for t in self._powerup_due if t > self.time]
+        for _ in range(len(self._powerup_due) - len(due)):
+            self._place_powerup()
+        self._powerup_due = due
+        if not self.powerups:
+            return
+        spec = self.tuning.powerup
+        pts = np.array([p.pos for p in self.powerups])
+        taken = set()
+        for ship in self.ships.values():
+            if not ship.alive or ship.is_capital:
+                continue
+            d = np.linalg.norm(self.arena.delta(ship.pos, pts), axis=1)
+            for k in np.nonzero(d <= spec.radius + ship.spec.radius)[0]:
+                pu = self.powerups[k]
+                if pu.id in taken:
+                    continue
+                taken.add(pu.id)
+                self._apply_powerup(ship, pu.kind)
+                events.append(PowerupTaken(ship.id, pu.kind, pu.pos.copy()))
+                self._powerup_due.append(self.time + spec.respawn)
+        if taken:
+            self.powerups = [p for p in self.powerups if p.id not in taken]
+
+    def _apply_powerup(self, ship: Ship, kind: str) -> None:
+        if kind == "shield":
+            ship.shields = ship.spec.max_shields
+        elif kind == "rapid":
+            ship.rapid = self.tuning.powerup.rapid_time
+        elif kind == "missiles":
+            ship.missiles = self.tuning.missile.carried
+
     # ---- targeting ------------------------------------------------------
     def _angle_to(self, ship: Ship, other: Ship) -> float:
         d = self.arena.delta(ship.pos, other.pos)
@@ -217,6 +276,7 @@ class World:
         ship.missiles = self.tuning.missile.carried
         ship.missile_cooldown = 0.0
         ship.lock_progress = 0.0
+        ship.rapid = 0.0
         ship.snap()
         events.append(Respawned(ship.id))
 
@@ -250,7 +310,7 @@ class World:
         speed = laser.speed + ship.speed
         vel = self._assisted_aim(ship, pos, speed) * speed
         self.lasers.add(pos, vel, ship.id, ship.team, laser.life)
-        ship.fire_cooldown = laser.cooldown
+        ship.fire_cooldown = laser.cooldown * (self.tuning.powerup.rapid_factor if ship.rapid > 0 else 1.0)
         events.append(LaserFired(ship.id, pos, vel))
 
     # ---- missiles ----------------------------------------------------------
@@ -360,6 +420,7 @@ class World:
                 self._launch_missile(ship, events)
 
             ship.fire_cooldown = max(0.0, ship.fire_cooldown - dt)
+            ship.rapid = max(0.0, ship.rapid - dt)
             ship.invulnerable = max(0.0, ship.invulnerable - dt)
             ship.since_hit += dt
             if ship.since_hit >= ship.spec.regen_delay:
@@ -377,6 +438,7 @@ class World:
                 amount *= self.tuning.capital.laser_armor
             self.damage(target, amount, owner, pos, "laser", events)
         self._step_missiles(dt, events)
+        self._step_powerups(dt, events)
 
         self._ram_checks(ships, dt, events)
 

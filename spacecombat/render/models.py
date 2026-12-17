@@ -138,3 +138,26 @@ def _capital() -> Model:
 
 
 CAPITAL = _capital()
+
+
+# Power-ups: a different shape per kind, so they read at a glance.
+POWERUP_MODELS = {
+    "shield": Model.build(                                   # octahedron
+        "pu_shield",
+        verts=[(14, 0, 0), (-14, 0, 0), (0, 14, 0), (0, -14, 0), (0, 0, 14), (0, 0, -14)],
+        edges=[(0, 2), (0, 3), (0, 4), (0, 5), (1, 2), (1, 3), (1, 4), (1, 5),
+               (2, 4), (4, 3), (3, 5), (5, 2)],
+    ),
+    "rapid": Model.build(                                    # cube
+        "pu_rapid",
+        verts=[(x, y, z) for x in (-9, 9) for y in (-9, 9) for z in (-9, 9)],
+        edges=[(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7),
+               (0, 4), (1, 5), (2, 6), (3, 7)],
+    ),
+    "missiles": Model.build(                                 # square pyramid, point up
+        "pu_missiles",
+        verts=[(0, 16, 0), (-10, -8, -10), (10, -8, -10), (10, -8, 10), (-10, -8, 10)],
+        edges=[(0, 1), (0, 2), (0, 3), (0, 4), (1, 2), (2, 3), (3, 4), (4, 1)],
+    ),
+}
+POWERUP_COLORS = {"shield": (100, 220, 255), "rapid": (255, 220, 70), "missiles": (255, 150, 60)}

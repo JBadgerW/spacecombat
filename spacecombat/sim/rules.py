@@ -15,15 +15,18 @@ class MatchRules:
     score_limit: int = 10           # kills (FFA) or team kills (teams); 0 = none
     time_limit: float = 0.0         # seconds; 0 = none
     capitals: bool = False          # team mode: each team has a capital ship to defend
+    powerups: bool = False          # pickups float in the arena
 
     def to_dict(self) -> dict:
         return {"mode": self.mode, "score_limit": self.score_limit,
-                "time_limit": self.time_limit, "capitals": self.capitals}
+                "time_limit": self.time_limit, "capitals": self.capitals,
+                "powerups": self.powerups}
 
     @staticmethod
     def from_dict(d: dict) -> "MatchRules":
         return MatchRules(str(d.get("mode", FFA)), int(d.get("score_limit", 0)),
-                          float(d.get("time_limit", 0.0)), bool(d.get("capitals", False)))
+                          float(d.get("time_limit", 0.0)), bool(d.get("capitals", False)),
+                          bool(d.get("powerups", False)))
 
 
 @dataclass

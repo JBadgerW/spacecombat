@@ -12,10 +12,11 @@ import numpy as np
 import pygame
 
 from ..sim.aim import lead_point
-from ..sim.events import Hit, Killed, Respawned
+from ..sim.events import Hit, Killed, PowerupTaken, Respawned
+from ..sim.powerups import LABELS as POWERUP_LABELS
 from ..sim.rules import TEAMS, standings, team_scores
 from .cockpit import CockpitPanel
-from .models import PALETTE
+from .models import PALETTE, POWERUP_COLORS
 from .vecfont import Font
 
 HUD_GREEN = (80, 255, 120)
@@ -75,6 +76,8 @@ class Hud:
                 del self.feed[:-5]
                 if e.victim_id == player_id:
                     self.killed_by = killer.name if killer and killer is not victim else ""
+            elif isinstance(e, PowerupTaken) and e.ship_id == player_id:
+                self.toast(POWERUP_LABELS.get(e.kind, e.kind.upper()), 2.5)
             elif isinstance(e, Respawned) and e.ship_id == player_id:
                 self.killed_by = ""
 
@@ -345,6 +348,10 @@ class Hud:
                 pygame.draw.rect(surf, HUD_GREEN, box)
             else:
                 pygame.draw.rect(surf, HUD_FAINT, box, 1)
+        if player.rapid > 0:
+            col = POWERUP_COLORS["rapid"]
+            self.text(surf, f"RAPID {player.rapid:2.0f}", (mx + 120, my), col if player.rapid > 3 or
+                      int(self.clock * 6) % 2 else scale(col, 0.4))
 
         # Shields (bottom right)
         frac = max(0.0, player.shields / player.spec.max_shields)
@@ -400,6 +407,17 @@ class Hud:
                 pygame.draw.rect(surf, col, (bx - 3, by - 3, 7, 7), 1)
             else:
                 pygame.draw.circle(surf, col, (bx, by), 2)
+        for pu in world.powerups:                     # power-ups in view: a small cross
+            rel = world.arena.delta(ppos, pu.pos)
+            dist = float(np.linalg.norm(rel))
+            if dist < 1e-6 or dist > camera.view_range:
+                continue
+            c = camera.to_camera(rel[None, :])[0] / dist
+            x = fx if c[2] >= 0 else rx
+            bx, by = int(x + c[0] * (r - 3)), int(y0 - c[1] * (r - 3))
+            col = scale(POWERUP_COLORS[pu.kind], 0.8)
+            pygame.draw.line(surf, col, (bx - 2, by), (bx + 2, by))
+            pygame.draw.line(surf, col, (bx, by - 2), (bx, by + 2))
         for m in world.missiles:
             rel = world.arena.delta(ppos, m.pos)
             dist = float(np.linalg.norm(rel))

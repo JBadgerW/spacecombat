@@ -19,6 +19,7 @@ import dataclasses
 from dataclasses import dataclass, field
 
 from .capital import CapitalSpec
+from .powerups import PowerupSpec
 from .ship import ShipSpec
 from .weapons import LaserSpec, MissileSpec
 
@@ -40,6 +41,7 @@ class Tuning:
     laser: LaserSpec = field(default_factory=LaserSpec)
     missile: MissileSpec = field(default_factory=MissileSpec)
     capital: CapitalSpec = field(default_factory=CapitalSpec)
+    powerup: PowerupSpec = field(default_factory=PowerupSpec)
 
     @property
     def view_range(self) -> float:
@@ -53,7 +55,7 @@ class Tuning:
             return base
         changes = {}
         for key, value in over.items():
-            if key in ("ship", "laser", "missile", "capital") and isinstance(value, dict):
+            if key in ("ship", "laser", "missile", "capital", "powerup") and isinstance(value, dict):
                 spec = getattr(base, key)
                 known = {f.name for f in dataclasses.fields(spec)}
                 bad = set(value) - known
