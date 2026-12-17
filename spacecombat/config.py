@@ -13,6 +13,7 @@ from pathlib import Path
 DEFAULTS: dict = {
     "video": {"width": 1280, "height": 720, "fullscreen": False, "fov": 75, "max_fps": 144},
     "game": {"arena_size": 6000, "view_range_fraction": 0.45},
+    "audio": {"volume": 0.7},
     "keyboard": {
         # Flight-stick convention: "pitch_down" (W) pushes the nose down.
         "pitch_down": ["w", "up"],

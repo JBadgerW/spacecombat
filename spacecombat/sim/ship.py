@@ -26,6 +26,9 @@ class ShipSpec:
     turn_response: float = 7.0     # how quickly turn rate follows the stick (1/s)
     throttle_rate: float = 0.7     # throttle fraction per second at full input
     radius: float = 20.0           # collision radius
+    max_shields: float = 100.0
+    shield_regen: float = 12.0     # points / second ...
+    regen_delay: float = 3.0       # ... once this long has passed without a hit
 
 
 @dataclass
@@ -41,7 +44,27 @@ class Ship:
     ang_vel: np.ndarray = field(default_factory=lambda: np.zeros(3))  # pitch, yaw, roll rates
     sector: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=int))
 
+    # Combat state
+    alive: bool = True
+    shields: float = 100.0
+    since_hit: float = 99.0        # seconds since last damage
+    invulnerable: float = 0.0      # seconds of spawn protection left
+    respawn_timer: float = 0.0
+    fire_cooldown: float = 0.0
+    cannon: int = 0                # which muzzle fires next
+    target_id: int = 0             # 0 = no target
+    cycle_held: bool = False       # for edge-detecting the next-target button
+    last_attacker: int = 0
+    last_hit_time: float = -99.0
+    kills: int = 0
+    deaths: int = 0
+
     def __post_init__(self):
+        self.shields = self.spec.max_shields
+        self.snap()
+
+    def snap(self) -> None:
+        """Make the previous pose equal the current one (no interpolation streak)."""
         self.prev_pos = self.pos.copy()
         self.prev_R = self.R.copy()
 

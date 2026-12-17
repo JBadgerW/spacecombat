@@ -1,7 +1,7 @@
 """Entry point: python -m spacecombat
 
-Sandbox: fly your ship around the wrap-around arena among a few wandering
-drones. Esc (or gamepad Start) opens the pause menu, which has Controls and
+Sandbox: fly your ship around the wrap-around arena and shoot down a few
+wandering drones (real combat bots arrive in phase 4). Esc (or gamepad Start) opens the pause menu, which has Controls and
 Quit. P pauses, F3 toggles the debug overlay, F11 toggles fullscreen.
 """
 from __future__ import annotations
@@ -13,11 +13,15 @@ import pygame
 
 from . import config
 from .ai.bot import WanderBot
+from .audio.director import AudioDirector
+from .audio.synth import Sounds
 from .input.manager import InputManager
 from .math3d import lerp_rotation
 from .render.camera import Camera
+from .render.effects import Effects
 from .render.hud import Hud
 from .render.models import DART, PALETTE
+from .sim.weapons import LASER
 from .render.starfield import NearStars, SkyStars
 from .render.wire import WireRenderer
 from .sim.arena import Arena
@@ -39,7 +43,7 @@ class Game:
         self.screen = self._make_screen()
 
         arena = Arena(cfg["game"]["arena_size"])
-        self.world = World(arena, seed=seed)
+        self.world = World(arena, seed=seed, view_range_fraction=cfg["game"]["view_range_fraction"])
         self.player = self.world.add_ship("PLAYER", color=0)
         self.bots = []
         for i in range(drones):
@@ -48,15 +52,17 @@ class Game:
             if i < 3:
                 offset = self.player.R[2] * (300 + 150 * i) + self.player.R[0] * (i - 1) * 120
                 s.pos = arena.wrap(self.player.pos + offset)
-                s.prev_pos = s.pos.copy()
                 s.R = self.player.R.copy()          # in formation, flying away from you
-                s.prev_R = s.R.copy()
+                s.snap()
                 s.throttle = 0.3
             self.bots.append(WanderBot(s.id, self.world.rng))
 
         w, h = self.screen.get_size()
-        self.camera = Camera(w, h, v["fov"], view_range=arena.size * cfg["game"]["view_range_fraction"])
+        self.camera = Camera(w, h, v["fov"], view_range=self.world.view_range)
         self.wire = WireRenderer(self.camera, arena)
+        self.effects = Effects(arena)
+        self.audio = AudioDirector(Sounds(cfg["audio"]["volume"]))
+        self.pending_events: list = []
         self.near_stars = NearStars(arena)
         self.sky = SkyStars()
         self.hud = Hud()
@@ -125,7 +131,9 @@ class Game:
         inputs = {self.player.id: self.input.read(DT)}
         for b in self.bots:
             inputs[b.ship_id] = b.think(self.world, DT)
-        self.world.step(inputs, DT)
+        events = self.world.step(inputs, DT)
+        self.pending_events += events
+        return events
 
     def interp(self, ship, alpha: float):
         """Position/orientation between the last two sim ticks, wrap-aware."""
@@ -136,27 +144,53 @@ class Game:
     def render(self, alpha: float):
         surf = self.screen
         surf.fill((0, 0, 0))
-        cam_pos, cam_R = self.interp(self.player, alpha)
+        world = self.world
+        events, self.pending_events = self.pending_events, []
+        self.effects.handle(events, world.ships)
+        self.hud.handle(events, world, self.player.id)
+        self.audio.handle(events, world, self.player)
+        self.effects.update(self.frame_dt)
+        self.hud.update(self.frame_dt)
+
+        poses = {sid: self.interp(ship, alpha) for sid, ship in world.ships.items()}
+        cam_pos, cam_R = poses[self.player.id]
         self.camera.set_view(cam_pos, cam_R)
         self.sky.draw(surf, self.camera)
         self.near_stars.draw(surf, self.camera)
         self.wire.lines_drawn = 0
-        for ship in self.world.ships.values():
-            if ship is self.player:
+        for ship in world.ships.values():
+            if ship is self.player or not ship.alive:
                 continue
-            pos, R = self.interp(ship, alpha)
-            self.wire.draw_model(surf, DART, pos, R, PALETTE[ship.color])
+            if ship.invulnerable > 0 and int(world.time * 10) % 2:
+                continue                                     # spawn shield blink
+            pos, R = poses[ship.id]
+            color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
+            self.wire.draw_model(surf, DART, pos, R, color)
+        self.draw_lasers(surf, alpha)
+        self.effects.draw(surf, self.wire)
         mouse = self.input.mouse
-        self.hud.draw(surf, self.player, self.clock.get_fps(), self.debug,
-                      [f"LINES {self.wire.lines_drawn}", f"TICK {self.world.tick}"]
-                      + self.input.device_names(),
+        self.hud.draw(surf, world, self.player, self.camera, poses, self.clock.get_fps(), self.debug,
+                      [f"LINES {self.wire.lines_drawn}", f"TICK {world.tick}",
+                       f"LASERS {len(world.lasers)}"] + self.input.device_names(),
                       stick=(mouse.stick_x, mouse.stick_y) if mouse.active else None)
-        self.hud.update(self.frame_dt)
         if self.paused and not self.menus.open:
             w, h = surf.get_size()
             self.hud.text(surf, "PAUSED", (w // 2, h // 3), big=True, center=True)
         self.menus.draw(surf)
         pygame.display.flip()
+
+    def draw_lasers(self, surf, alpha: float):
+        lz = self.world.lasers
+        if len(lz) == 0:
+            return
+        # Bolts move ~45 units a tick, so draw them where they are between ticks.
+        pos = self.world.arena.wrap(lz.pos - lz.vel * DT * (1.0 - alpha))
+        speed = np.linalg.norm(lz.vel, axis=1, keepdims=True)
+        half = lz.vel / speed * (LASER.length / 2)
+        centers = self.world.arena.wrap(pos - half)
+        colors = [tuple(min(255, c + 90) for c in PALETTE[self.world.ships[o].color])
+                  if o in self.world.ships else (255, 255, 255) for o in lz.owner.tolist()]
+        self.wire.draw_segments(surf, centers, half, colors)
 
     def run(self):
         acc = 0.0

@@ -52,3 +52,39 @@ class WireRenderer:
             line(surf, col, p, q)
         self.lines_drawn += len(sa)
         return True
+
+    def draw_segments(self, surf: pygame.Surface, centers: np.ndarray, halves: np.ndarray,
+                      colors, alphas: np.ndarray | None = None) -> None:
+        """Draw free line segments (laser bolts, debris).
+
+        centers: (N,3) world positions of segment midpoints (wrapped).
+        halves:  (N,3) half-length vectors; each segment is center +/- half.
+        colors:  one RGB tuple or a list of N tuples.
+        alphas:  optional (N,) extra brightness multipliers (0..1).
+        """
+        if len(centers) == 0:
+            return
+        cam = self.camera
+        rel = self.arena.delta(cam.pos, centers)
+        dist = np.linalg.norm(rel, axis=1)
+        vis = dist < cam.view_range
+        if not vis.any():
+            return
+        idx = np.nonzero(vis)[0]
+        rel, h = rel[idx], halves[idx]
+        a, b, keep = clip_segments(cam.to_camera(rel - h), cam.to_camera(rel + h), cam.near)
+        if len(a) == 0:
+            return
+        idx = idx[keep]
+        sa, sb = cam.project(a), cam.project(b)
+        single = isinstance(colors, tuple)
+        line = pygame.draw.aaline
+        for j, (p, q) in enumerate(zip(sa.tolist(), sb.tolist())):
+            k = idx[j]
+            bright = self.brightness_at(float(dist[k]))
+            if alphas is not None:
+                bright *= float(alphas[k])
+            if bright <= 0.02:
+                continue
+            line(surf, fade(colors if single else colors[k], bright), p, q)
+        self.lines_drawn += len(sa)
