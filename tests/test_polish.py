@@ -68,3 +68,25 @@ def test_options_menu_applies_and_saves(game):
     m.selected = labels.index("RESET OPTIONS")
     m.act("select")
     assert vecfont.STYLE == "vector" and game.glow.level == "off" and game.camera.fov_deg == 75
+
+
+def test_cockpit_panel_layout():
+    from spacecombat.render.cockpit import PanelLayout
+    for w, h in ((1024, 576), (1280, 720), (1920, 1080), (2560, 1440)):
+        L = PanelLayout(w, h)
+        assert L.top == int(h * 0.75)
+        r = L.radar_r
+        for cx, cy in (L.radar_fwd, L.radar_aft):          # scopes sit inside the hood
+            assert L.top < cy - r - 18 and cy + r + 6 < h
+            assert L.hood_l < cx - r and cx + r < L.hood_r
+        assert L.side_y >= h - 136                            # below the HUD target readout
+
+
+def test_panel_only_in_cockpit_view(game):
+    from spacecombat.match import MatchSetup
+    game.start_match(MatchSetup(bots=2))
+    game.frame(1 / 60)
+    assert game.hud.panel_top == int(game.screen.get_height() * 0.75)
+    game.chase_view = True
+    game.frame(1 / 60)
+    assert game.hud.panel_top is None

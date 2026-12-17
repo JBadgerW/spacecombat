@@ -14,6 +14,7 @@ import pygame
 from ..sim.aim import lead_point
 from ..sim.events import Hit, Killed, Respawned
 from ..sim.rules import TEAMS, standings, team_scores
+from .cockpit import CockpitPanel
 from .models import PALETTE
 from .vecfont import Font
 
@@ -32,6 +33,10 @@ class Hud:
     def __init__(self):
         self.font = Font(16)
         self.big = Font(28, bold=True)
+        self.small = Font(12)
+        self.panel = CockpitPanel()
+        self.panel_top = None            # y of the instrument panel's top, when it's shown
+        self.clock = 0.0
         self.toasts: list[list] = []     # [text, seconds left]
         self.feed: list[list] = []       # kill feed [text, seconds left]
         self.damage_flash = 0.0
@@ -67,6 +72,7 @@ class Hud:
                 self.killed_by = ""
 
     def update(self, dt: float) -> None:
+        self.clock += dt
         for lst in (self.toasts, self.feed):
             for t in lst:
                 t[1] -= dt
@@ -93,18 +99,28 @@ class Hud:
         w, h = surf.get_size()
         cx, cy = w // 2, h // 2
 
+        if chase:
+            self.panel_top = None
+            r = 52
+            radar = ((w // 2 - r - 10, h - r - 18), (w // 2 + r + 10, h - r - 18), r)
+        else:
+            L = self.panel.draw(surf, player, self.small, blink=(self.clock % 0.5) < 0.3)
+            self.panel_top = L.top
+            radar = (L.radar_fwd, L.radar_aft, L.radar_r)
+
         if player.alive:
             self._crosshair(surf, cx, cy)
             if stick is not None:
                 self._stick(surf, cx, cy, stick)
             self._targets(surf, world, player, camera, poses)
-        self._radar(surf, world, player, camera, poses, w, h)
+        self._radar(surf, world, player, camera, poses, *radar)
         self._gauges(surf, player, w, h, world.tuning.missile.carried)
         self._score(surf, player, w)
 
         self.draw_feed(surf)
+        toast_y = (self.panel_top - 30) if self.panel_top else h - 170
         for i, (msg, _) in enumerate(self.toasts):
-            self.text(surf, msg, (cx, h - 170 - 22 * i), HUD_GREEN, center=True)
+            self.text(surf, msg, (cx, toast_y - 22 * i), HUD_GREEN, center=True)
 
         if not player.alive:
             self.text(surf, "DESTROYED", (cx, cy - 40), DANGER, big=True, center=True)
@@ -270,7 +286,8 @@ class Hud:
             dx, dy, n = 0.0, 1.0, 1.0        # dead astern: point down
         dx, dy = dx / n, dy / n
         # On an ellipse that stays clear of the kill feed (top) and radar (bottom).
-        x, y = w / 2 + dx * w * 0.30, h / 2 + dy * h * 0.30
+        down = h * (0.17 if self.panel_top else 0.30)    # stay above the instrument panel
+        x, y = w / 2 + dx * w * 0.30, h / 2 + dy * (down if dy > 0 else h * 0.30)
         px, py = -dy, dx
         tip = (x + dx * 14, y + dy * 14)
         pygame.draw.aalines(surf, color, True,
@@ -318,22 +335,20 @@ class Hud:
     def _score(self, surf, player, w):
         self.text(surf, f"KILLS {player.kills}   DEATHS {player.deaths}", (20, 20), HUD_DIM)
 
-    def _radar(self, surf, world, player, camera, poses, w, h):
+    def _radar(self, surf, world, player, camera, poses, fwd, aft, r):
         """Two discs: everything in front of you (left), everything behind (right).
 
         A blip's position in a disc is the direction you'd turn to face it: dead
         center of the front disc is straight ahead, center of the rear disc is
         straight behind. Bright blips are within visual range.
         """
-        r = 52
-        y0 = h - r - 18
-        fx, rx = w // 2 - r - 10, w // 2 + r + 10
+        (fx, y0), (rx, _) = fwd, aft
         for x, label in ((fx, "FWD"), (rx, "AFT")):
             pygame.draw.circle(surf, HUD_DIM, (x, y0), r, 1)
             pygame.draw.circle(surf, HUD_FAINT, (x, y0), r // 2, 1)
             pygame.draw.line(surf, HUD_FAINT, (x - r, y0), (x + r, y0))
             pygame.draw.line(surf, HUD_FAINT, (x, y0 - r), (x, y0 + r))
-            self.text(surf, label, (x, y0 - r - 10), HUD_DIM, center=True)
+            self.text(surf, label, (x, y0 - r - 18), HUD_DIM, center=True)
         if not player.alive:
             return
         ppos = poses[player.id][0]

@@ -14,6 +14,7 @@ game the menu doesn't pause anything.
 from __future__ import annotations
 
 import argparse
+import gc
 
 import numpy as np
 import pygame
@@ -54,6 +55,7 @@ class Game:
         v = cfg["video"]
         pygame.init()
         pygame.display.set_caption("Space Combat")
+        gc.set_threshold(2000, 20, 100)       # see _settle_memory
         info = pygame.display.Info()
         self._desktop = (info.current_w, info.current_h)
         vecfont.set_style(v["text"])
@@ -111,6 +113,19 @@ class Game:
             setup, player_name, self.tuning, self.seed, aim_assist=assist)
         self._setup_view()
 
+    @staticmethod
+    def _settle_memory() -> None:
+        """Keep Python's garbage collector from pausing the game.
+
+        A full collection pass scans every object the game owns and froze the
+        game for 30-50 ms every couple of seconds (felt as a jutter). After a
+        match is built, everything that exists is "frozen" (never rescanned),
+        and full passes are made much rarer. Called at each match start.
+        """
+        gc.unfreeze()
+        gc.collect()
+        gc.freeze()
+
     def _setup_view(self) -> None:
         """Renderers for the current world (also used when a LAN match starts)."""
         self.camera.view_range = self.world.view_range
@@ -124,6 +139,7 @@ class Game:
         self.hud.killed_by = ""
         self.acc = 0.0
         self.paused = False
+        self._settle_memory()
 
     def to_title(self, message: str = "") -> None:
         """Back to the title screen, with a bots-only battle behind it."""

@@ -54,6 +54,11 @@ stick's throttle lever is ignored until you first move it.
 - Radar: the **FWD** disc shows everything in front of you and the **AFT**
   disc everything behind. A blip's position is the way to turn; dim blips
   are beyond visual range. It sees the whole arena.
+- Cockpit view has an instrument panel across the bottom quarter of the
+  screen. The radar scopes are set into its centre hood, and warning lights
+  on the left console show **LOCK** (missile lock), **MSL** (missile
+  incoming, flashing), **SHLD** (shields under 25%) and **SPWN** (spawn
+  shield). Chase view (V) has no panel; the radar floats at the bottom.
 
 ## Single player
 
