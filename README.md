@@ -123,7 +123,7 @@ Options (title screen or the in-game menu) changes things right away:
 - **Window size** and **Fullscreen** (fullscreen uses your screen's own
   resolution; F11 also switches). Resizing the window by dragging is
   remembered too.
-- **Phosphor glow**: off, low (the default) or high. A soft halo around every
+- **Phosphor glow**: off (the default), low or high. A soft halo around every
   line, like a vector monitor. It costs about 6 ms a frame at 1280 x 720; turn
   it off if the game stutters.
 - **Lettering**: vector (drawn with lines, like the old cabinets) or classic

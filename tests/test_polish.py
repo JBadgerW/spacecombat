@@ -57,7 +57,7 @@ def test_options_menu_applies_and_saves(game):
         m.selected = labels.index(label)
         m.act("right" if d > 0 else "left")
     adjust("PHOSPHOR GLOW")
-    assert game.glow.level == game.cfg["video"]["glow"] != "low"
+    assert game.glow.level == game.cfg["video"]["glow"] != "off"
     adjust("LETTERING")
     assert vecfont.STYLE == "classic"
     adjust("FIELD OF VIEW")
@@ -67,4 +67,4 @@ def test_options_menu_applies_and_saves(game):
     assert config.load()["video"]["text"] == "classic"
     m.selected = labels.index("RESET OPTIONS")
     m.act("select")
-    assert vecfont.STYLE == "vector" and game.glow.level == "low" and game.camera.fov_deg == 75
+    assert vecfont.STYLE == "vector" and game.glow.level == "off" and game.camera.fov_deg == 75

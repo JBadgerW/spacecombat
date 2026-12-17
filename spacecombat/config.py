@@ -12,7 +12,7 @@ from pathlib import Path
 
 DEFAULTS: dict = {
     "video": {"width": 1280, "height": 720, "fullscreen": False, "fov": 75, "max_fps": 144,
-              "glow": "low",          # phosphor glow: "off", "low" or "high"
+              "glow": "off",          # phosphor glow: "off", "low" or "high"
               "text": "vector"},      # "vector" (stroke lettering) or "classic"
     # Overrides for the game's pace (arena size, speeds, weapons): see sim/tuning.py.
     "tuning": {},
