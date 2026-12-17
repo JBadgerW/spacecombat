@@ -17,17 +17,19 @@ class MatchRules:
     capitals: bool = False          # team mode: each team has a capital ship to defend
     powerups: bool = False          # pickups float in the arena
     asteroids: bool = False         # a field of rocks: cover and obstacles
+    grid: bool = False              # a faint reference grid fills space (visual only)
 
     def to_dict(self) -> dict:
         return {"mode": self.mode, "score_limit": self.score_limit,
                 "time_limit": self.time_limit, "capitals": self.capitals,
-                "powerups": self.powerups, "asteroids": self.asteroids}
+                "powerups": self.powerups, "asteroids": self.asteroids, "grid": self.grid}
 
     @staticmethod
     def from_dict(d: dict) -> "MatchRules":
         return MatchRules(str(d.get("mode", FFA)), int(d.get("score_limit", 0)),
                           float(d.get("time_limit", 0.0)), bool(d.get("capitals", False)),
-                          bool(d.get("powerups", False)), bool(d.get("asteroids", False)))
+                          bool(d.get("powerups", False)), bool(d.get("asteroids", False)),
+                          bool(d.get("grid", False)))
 
 
 @dataclass

@@ -31,6 +31,7 @@ from .render.camera import Camera
 from .render.effects import Effects
 from .render import vecfont
 from .render.glow import Glow
+from .render.grid import ReferenceGrid
 from .render.hud import Hud
 from .render.models import (CAPITAL, DART, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS,
                             ROCK_COLOR, rock_model)
@@ -138,6 +139,7 @@ class Game:
         self.sky = SkyStars()
         self.pending_events: list = []
         self.rock_models: dict = {}
+        self.grid = ReferenceGrid(self.world.arena.size) if self.world.rules.grid else None
         self.hud.feed.clear()
         self.hud.killed_by = ""
         self.acc = 0.0
@@ -392,6 +394,8 @@ class Game:
         self.camera.set_view(cam_pos, cam_R)
         self.sky.draw(surf, self.camera)
         self.near_stars.draw(surf, self.camera)
+        if self.grid is not None:
+            self.grid.draw(surf, self.camera)
         self.wire.lines_drawn = 0
         for ship in world.ships.values():
             if not ship.alive or (ship is viewer and not chase):

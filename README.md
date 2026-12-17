@@ -121,6 +121,13 @@ tumbling, slowly drifting rocks.
 - Flying into one bounces you off it and costs 35 shields.
 - In a Capital Ships match the rocks keep clear of the carriers' lanes.
 
+## Reference grid (match option)
+
+Turn on **Reference Grid** in match setup for a faint blue 3D lattice of
+lines through space, 500 units apart. It wraps seamlessly at the arena's
+faces and fades out about 1,300 units away. It changes nothing in play; it
+just shows your speed, heading and roll when there's nothing else nearby.
+
 ## Missiles
 
 - You carry 4 (restocked when you respawn). Keep your target within about
@@ -181,6 +188,6 @@ Options (title screen or the in-game menu) changes things right away:
 
 ## Status
 
-Phases 1-7 of 8 done (engine, input + Controls menu, combat, single player,
-missiles, LAN, polish). Phase 8, optional match features: capital ships,
-power-ups and asteroids done; next a reference grid.
+Phases 1-7 (engine, input + Controls menu, combat, single player,
+missiles, LAN, polish) and Phase 8, optional match features: capital ships,
+power-ups, asteroids and a reference grid. All eight phases are done.
