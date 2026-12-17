@@ -7,7 +7,7 @@ from spacecombat import config
 from spacecombat.input.controls import ControlState
 from spacecombat.input.joystick import JoystickDevice
 from spacecombat.input.manager import InputManager
-from spacecombat.input.mouse import MouseInput
+from spacecombat.input.mouse import MouseInput, apply_deadzone
 from spacecombat.sim.arena import Arena
 from spacecombat.sim.world import World
 
@@ -43,8 +43,10 @@ def cfg():
 
 
 def test_flight_stick_axes_deadzone_and_buttons(cfg):
-    raw = FakeJoystick([0.05, -1.0, 0.0, 0.5], buttons=4)
+    raw = FakeJoystick([0.0, 0.0, 0.0, 0.0], buttons=4)
     d = JoystickDevice(raw, "joystick", "stick", 1)
+    d.read(cfg["joystick"], cfg["gamepad"])          # first reading, at rest
+    raw.axes[:] = [0.04, -1.0, 0.0, 0.5]
     raw.buttons[0] = 1
     c = d.read(cfg["joystick"], cfg["gamepad"])
     assert c.roll == 0.0                   # inside the dead zone
@@ -67,6 +69,8 @@ def test_gamepad_mapping(cfg):
     pygame.init()
     c = FakeController()
     d = JoystickDevice(c, "gamepad", "pad", 2)
+    d.read(cfg["joystick"], cfg["gamepad"])          # first reading, at rest
+    d.nav_held()
     c.axes[pygame.CONTROLLER_AXIS_LEFTX] = 32767
     c.axes[pygame.CONTROLLER_AXIS_RIGHTY] = -32768      # right stick forward
     c.axes[pygame.CONTROLLER_AXIS_TRIGGERRIGHT] = 30000
@@ -140,3 +144,57 @@ def test_config_diff_and_save_roundtrip(isolated_config):
     assert saved == {"mouse": {"sensitivity": 2.5}, "keyboard": {"fire": ["return"]}}
     again = config.load()
     assert again["mouse"]["sensitivity"] == 2.5 and again["mouse"]["recenter"] == 1.5
+
+
+def test_stick_that_reports_full_deflection_until_touched(cfg):
+    """Some sticks (e.g. a USB SideWinder) send nothing until moved, so SDL
+    reads every axis at -1.0. That must not fly the ship or scroll the menus."""
+    raw = FakeJoystick([-1.0, -1.0, -1.0], buttons=8)
+    d = JoystickDevice(raw, "joystick", "SideWinder", 1)
+    for _ in range(3):
+        c = d.read(cfg["joystick"], cfg["gamepad"])
+        assert c.pitch == 0 and c.yaw == 0 and c.roll == 0 and c.throttle_set < 0
+        assert not d.nav_held() & {"up", "down", "left", "right"}
+    raw.axes[:] = [0.0, 0.3, -1.0]                    # first real report: centred, nudged
+    c = d.read(cfg["joystick"], cfg["gamepad"])
+    assert c.pitch == pytest.approx(apply_deadzone(0.3, cfg["joystick"]["deadzone"]))
+
+
+def test_open_falls_back_to_joystick_when_gamepad_check_fails(monkeypatch):
+    import spacecombat.input.joystick as J
+    pygame.init()
+
+    class Broken:
+        @staticmethod
+        def get_init(): return True
+        @staticmethod
+        def init(): pass
+        @staticmethod
+        def is_controller(i): raise RuntimeError("gamecontroller system not initialized")
+
+    opened = []
+
+    class FakeJS(FakeJoystick):
+        def __init__(self, i):
+            super().__init__([0, 0, 0], buttons=8)
+            opened.append(i)
+        def init(self): pass
+        def get_name(self): return "Microsoft SideWinder Joystick"
+        def get_instance_id(self): return 5
+
+    monkeypatch.setattr(J, "sdl_controller", Broken)
+    monkeypatch.setattr(J.pygame.joystick, "Joystick", FakeJS)
+    d = J.JoystickDevice.open(0)
+    assert d.kind == "joystick" and opened == [0] and "SideWinder" in d.name
+
+
+def test_plugging_in_a_broken_device_never_crashes(monkeypatch, cfg):
+    import spacecombat.input.joystick as J
+    pygame.init()
+
+    def boom(i):
+        raise RuntimeError("weird SDL error")
+    monkeypatch.setattr(J.JoystickDevice, "open", staticmethod(boom))
+    mgr = InputManager(cfg)
+    msg = mgr.handle_event(pygame.event.Event(pygame.JOYDEVICEADDED, device_index=0))
+    assert "JOYSTICK ERROR" in msg and not mgr.devices

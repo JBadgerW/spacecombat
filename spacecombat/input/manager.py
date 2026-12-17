@@ -39,7 +39,7 @@ class InputManager:
         if e.type == pygame.JOYDEVICEADDED:
             try:
                 dev = JoystickDevice.open(e.device_index)
-            except pygame.error as err:
+            except Exception as err:        # a device we can't open must never stop the game
                 return f"JOYSTICK ERROR: {err}"
             if dev.instance_id in self.devices:
                 return None

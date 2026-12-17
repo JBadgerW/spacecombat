@@ -36,10 +36,24 @@ GAMEPAD_BUTTONS = {
 }
 TRIGGER_PRESSED = 0.5
 LEVER_WAKE = 0.05      # a throttle lever is ignored until it moves this much
+AXIS_WAKE = 0.05       # every axis reads as centred until it first moves this much
 
 
 def _const(name: str) -> int:
     return getattr(pygame, name)
+
+
+def _controller_ready() -> bool:
+    """Start SDL's game-controller system if needed (pygame.init() doesn't).
+    False if this pygame can't do gamepads, so devices open as plain joysticks."""
+    if sdl_controller is None:
+        return False
+    try:
+        if not sdl_controller.get_init():
+            sdl_controller.init()
+        return bool(sdl_controller.get_init())
+    except Exception:
+        return False
 
 
 class JoystickDevice:
@@ -52,14 +66,24 @@ class JoystickDevice:
         self.instance_id = instance_id
         self.lever_rest: float | None = None
         self.lever_awake = False
+        # Some sticks send nothing until they're touched, and until then SDL
+        # reports every axis at one end (-1.0): full deflection. So an axis
+        # counts only once it has moved from its first reading.
+        self._axis_first: dict = {}
+        self._axis_awake: set = set()
 
     # ---- construction -------------------------------------------------
     @staticmethod
     def open(device_index: int) -> "JoystickDevice":
-        if sdl_controller is not None and sdl_controller.is_controller(device_index):
-            c = sdl_controller.Controller(device_index)
-            js = c.as_joystick()
-            return JoystickDevice(c, "gamepad", c.name or js.get_name(), js.get_instance_id())
+        """Open as a gamepad if SDL knows the device as one, else as a joystick."""
+        if _controller_ready():
+            try:
+                if sdl_controller.is_controller(device_index):
+                    c = sdl_controller.Controller(device_index)
+                    js = c.as_joystick()
+                    return JoystickDevice(c, "gamepad", c.name or js.get_name(), js.get_instance_id())
+            except Exception:
+                pass                        # fall back to the plain joystick interface
         j = pygame.joystick.Joystick(device_index)
         j.init()
         return JoystickDevice(j, "joystick", j.get_name(), j.get_instance_id())
@@ -67,12 +91,23 @@ class JoystickDevice:
     def close(self) -> None:
         try:
             self.raw.quit()
-        except pygame.error:
+        except Exception:
             pass
 
     # ---- low-level access ---------------------------------------------
     def axis(self, key) -> float:
-        """Axis value in -1..1 (triggers 0..1). key: number (joystick) or name (gamepad)."""
+        """Axis value in -1..1 (triggers 0..1). key: number (joystick) or name (gamepad).
+        Reads 0 until the axis has first moved (see __init__)."""
+        v = self._raw_axis(key)
+        if key in self._axis_awake:
+            return v
+        first = self._axis_first.setdefault(key, v)
+        if abs(v - first) > AXIS_WAKE:
+            self._axis_awake.add(key)
+            return v
+        return 0.0
+
+    def _raw_axis(self, key) -> float:
         if self.kind == "gamepad":
             if key not in GAMEPAD_AXES:
                 return 0.0
