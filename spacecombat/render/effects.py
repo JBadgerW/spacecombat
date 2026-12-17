@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..sim.arena import Arena
-from ..sim.events import Hit, Killed, MissileGone
+from ..sim.events import Hit, Impact, Killed, MissileGone
 from .models import CAPITAL, DART, PALETTE
 from .wire import WireRenderer
 
@@ -89,8 +89,8 @@ class Effects:
                     self.explode(e.pos, e.R, e.vel, color)
             elif isinstance(e, Hit):
                 self.sparks(e.pos, {"laser": 6, "ram": 14, "missile": 30}.get(e.kind, 8))
-            elif isinstance(e, MissileGone):
-                self.sparks(e.pos, 10)
+            elif isinstance(e, (MissileGone, Impact)):
+                self.sparks(e.pos, 10 if isinstance(e, MissileGone) else 5)
 
     def explode_capital(self, pos, R, color) -> None:
         """A capital ship breaking up: its hull flies apart, with blasts along its length."""

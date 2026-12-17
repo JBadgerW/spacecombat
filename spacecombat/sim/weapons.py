@@ -49,14 +49,17 @@ class LaserBank:
         self.pos, self.vel = self.pos[mask], self.vel[mask]
         self.life, self.owner, self.team = self.life[mask], self.owner[mask], self.team[mask]
 
-    def step(self, dt: float, arena: Arena, ships,
-             hit_radius: float = LASER.hit_radius, spheres=None) -> list[tuple[int, object, np.ndarray]]:
+    def step(self, dt: float, arena: Arena, ships, hit_radius: float = LASER.hit_radius,
+             spheres=None, blockers=None, blocked: list | None = None) -> list[tuple[int, object, np.ndarray]]:
         """Move every bolt; return hits as (owner_id, ship, hit_position).
 
         Bolts never hit their owner, and never hit teammates (team != 0).
         Each bolt hits at most one ship: the first one along its path.
         `spheres(ship)` gives a ship's hit volume as (centres (k,3), radius);
         by default it's one sphere of `hit_radius` at the ship's position.
+        `blockers` = (centres (M,3), radii (M,)) are obstacles (asteroids): a
+        bolt that reaches one first stops there, and its position is added to
+        `blocked`.
         """
         n = len(self)
         if n == 0:
@@ -89,6 +92,16 @@ class LaserBank:
             best_t[better] = t[better]
             best_ship[better] = i
 
+        stopped = np.zeros(n, dtype=bool)
+        if blockers is not None and len(blockers[0]):
+            from .asteroids import segments_vs_spheres
+            rock_hit, rock_t, _ = segments_vs_spheres(arena, self.pos, moves, blockers[0], blockers[1])
+            stopped = rock_hit & (rock_t < best_t)
+            best_ship[stopped] = -1
+            if blocked is not None:
+                for k in np.nonzero(stopped)[0]:
+                    blocked.append(arena.wrap(self.pos[k] + moves[k] * rock_t[k]))
+
         hits = []
         for k in np.nonzero(best_ship >= 0)[0]:
             hp = arena.wrap(self.pos[k] + moves[k] * best_t[k])
@@ -96,7 +109,7 @@ class LaserBank:
 
         self.pos = arena.wrap(self.pos + moves)
         self.life -= dt
-        self._keep((self.life > 0) & (best_ship < 0))
+        self._keep((self.life > 0) & (best_ship < 0) & ~stopped)
         return hits
 
 

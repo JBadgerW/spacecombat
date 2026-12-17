@@ -18,6 +18,7 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass, field
 
+from .asteroids import AsteroidSpec
 from .capital import CapitalSpec
 from .powerups import PowerupSpec
 from .ship import ShipSpec
@@ -42,6 +43,7 @@ class Tuning:
     missile: MissileSpec = field(default_factory=MissileSpec)
     capital: CapitalSpec = field(default_factory=CapitalSpec)
     powerup: PowerupSpec = field(default_factory=PowerupSpec)
+    asteroid: AsteroidSpec = field(default_factory=AsteroidSpec)
 
     @property
     def view_range(self) -> float:
@@ -55,7 +57,7 @@ class Tuning:
             return base
         changes = {}
         for key, value in over.items():
-            if key in ("ship", "laser", "missile", "capital", "powerup") and isinstance(value, dict):
+            if key in ("ship", "laser", "missile", "capital", "powerup", "asteroid") and isinstance(value, dict):
                 spec = getattr(base, key)
                 known = {f.name for f in dataclasses.fields(spec)}
                 bad = set(value) - known

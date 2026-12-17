@@ -24,7 +24,7 @@ from ..sim import events as ev
 from ..sim.rules import MatchOver
 
 MAGIC = b"SC"
-VERSION = 2
+VERSION = 3
 GAME_PORT = 47800
 DISCOVERY_PORT = 47801
 MAX_PACKET = 65000
@@ -153,6 +153,8 @@ def event_to_wire(e) -> list | None:
         return ["M", e.ship_id, e.target_id, _v(e.pos)]
     if isinstance(e, ev.MissileGone):
         return ["G", _v(e.pos)]
+    if isinstance(e, ev.Impact):
+        return ["I", _v(e.pos, 1)]
     if isinstance(e, ev.PowerupTaken):
         return ["U", e.ship_id, e.kind, _v(e.pos, 1)]
     if isinstance(e, MatchOver):
@@ -175,6 +177,8 @@ def event_from_wire(w):
         return ev.MissileFired(int(w[1]), int(w[2]), _arr(w[3]))
     if kind == "G":
         return ev.MissileGone(_arr(w[1]))
+    if kind == "I":
+        return ev.Impact(_arr(w[1]))
     if kind == "U":
         return ev.PowerupTaken(int(w[1]), str(w[2]), _arr(w[3]))
     if kind == "O":

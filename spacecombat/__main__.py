@@ -32,7 +32,8 @@ from .render.effects import Effects
 from .render import vecfont
 from .render.glow import Glow
 from .render.hud import Hud
-from .render.models import CAPITAL, DART, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS
+from .render.models import (CAPITAL, DART, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS,
+                            ROCK_COLOR, rock_model)
 from .render.starfield import NearStars, SkyStars
 from .render.wire import WireRenderer
 from .sim.events import Killed
@@ -136,6 +137,7 @@ class Game:
         self.near_stars = NearStars(arena)
         self.sky = SkyStars()
         self.pending_events: list = []
+        self.rock_models: dict = {}
         self.hud.feed.clear()
         self.hud.killed_by = ""
         self.acc = 0.0
@@ -399,6 +401,7 @@ class Game:
             pos, R = poses[ship.id]
             color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
             self.wire.draw_model(surf, CAPITAL if ship.is_capital else DART, pos, R, color)
+        self.draw_rocks(surf)
         self.draw_powerups(surf)
         self.draw_lasers(surf, alpha)
         self.draw_missiles(surf, alpha)
@@ -422,6 +425,19 @@ class Game:
         self.menus.draw(surf)
         self.glow.apply(surf)
         pygame.display.flip()
+
+    def draw_rocks(self, surf):
+        field = self.world.asteroids
+        if field is None:
+            return
+        t = self.world.time
+        centers = field.positions(t, self.world.arena)
+        models = self.rock_models
+        for i in range(len(field)):
+            key = int(field.seed[i])
+            if key not in models:
+                models[key] = rock_model(key, float(field.radius[i]))
+            self.wire.draw_model(surf, models[key], centers[i], field.rotation(i, t), ROCK_COLOR)
 
     def draw_powerups(self, surf):
         """Power-ups spin slowly in place, each kind its own shape and colour."""

@@ -137,6 +137,8 @@ class CombatBot:
             c = d * (1.6 - 0.6 * ahead)              # prefer targets in front
             if e.is_capital:
                 c *= 0.5 if self.raider else 3.0
+            if d < 2000 and not world.line_clear(ship.pos, e.pos):
+                c *= 1.6                             # hidden behind a rock
             return c * (0.7 if e is current else 1.0)  # and some loyalty
         return min(enemies, key=cost)
 
@@ -223,6 +225,25 @@ class CombatBot:
                     return ControlState(pitch=p, yaw=y, roll=r, throttle=1.0,
                                         select_target=self.target_id)
 
+        # Avoid rocks the same way: where will we pass closest to each one?
+        centers, radii = world.rocks()
+        if len(radii):
+            rel = arena.delta(ship.pos, centers)
+            v = ship.velocity
+            vv = max(float(v @ v), 1e-6)
+            t = np.clip(rel @ v / vv, 0.0, AVOID_TIME)
+            miss = rel - t[:, None] * v[None, :]
+            gap = np.linalg.norm(miss, axis=1) - radii
+            k = int(np.argmin(gap))
+            if gap[k] < AVOID_MISS * 0.8 and float(rel[k] @ v) > 0:
+                away = -miss[k]
+                away -= (away @ ship.forward) * ship.forward
+                n = float(np.linalg.norm(away))
+                away = away / n if n > 1e-3 else ship.R[1]
+                p, y, r = steer_toward(ship, ship.forward * 0.3 + away, 1.0)
+                return ControlState(pitch=p, yaw=y, roll=r, throttle=0.0,
+                                    select_target=self.target_id)
+
         # Missile defence: run, then break hard when it gets close.
         running = False
         if ship.incoming:
@@ -299,6 +320,8 @@ class CombatBot:
         if target is not None:
             radius = world.tuning.capital.length * 0.3 if target.is_capital else target.spec.radius
         fire = off_nose < sk.fire_cone + math.atan(radius / max(dist, 1.0)) and dist < sk.fire_range
+        if fire and target is not None and not world.line_clear(ship.pos, target.pos):
+            fire = False                             # a rock is in the way
         if sk.burst > 0:
             if self.pause > 0:
                 self.pause -= dt

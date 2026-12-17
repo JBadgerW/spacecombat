@@ -110,6 +110,17 @@ A taken power-up reappears somewhere else 12 seconds later, as a random kind.
 They show on the radar as small crosses when within visual range. Bots grab
 them when they need one, or when one is close and no fight is.
 
+## Asteroids (match option)
+
+Turn on **Asteroids** in match setup (any mode) for a field of about 30
+tumbling, slowly drifting rocks.
+
+- They're indestructible cover: lasers and missiles stop on them, they break
+  missile locks, and bots (and carrier turrets) can't see or shoot through
+  them. Duck behind one to shake a missile.
+- Flying into one bounces you off it and costs 35 shields.
+- In a Capital Ships match the rocks keep clear of the carriers' lanes.
+
 ## Missiles
 
 - You carry 4 (restocked when you respawn). Keep your target within about
@@ -171,5 +182,5 @@ Options (title screen or the in-game menu) changes things right away:
 ## Status
 
 Phases 1-7 of 8 done (engine, input + Controls menu, combat, single player,
-missiles, LAN, polish). Phase 8, optional match features: capital ships
-and power-ups done; next asteroids, then a reference grid.
+missiles, LAN, polish). Phase 8, optional match features: capital ships,
+power-ups and asteroids done; next a reference grid.

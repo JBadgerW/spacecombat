@@ -53,6 +53,12 @@ class PowerupTaken:
 
 
 @dataclass
+class Impact:
+    """A laser bolt stopped on an asteroid (sparks, no damage)."""
+    pos: np.ndarray
+
+
+@dataclass
 class MissileGone:
     """A missile ran out of fuel (hits are reported as Hit events)."""
     pos: np.ndarray

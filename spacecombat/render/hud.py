@@ -71,6 +71,8 @@ class Hud:
                 if killer and killer is not victim:
                     verb = "rammed" if e.kind == "ram" else "destroyed"
                     self.feed.append([f"{killer.name} {verb} {vn}", 5.0])
+                elif e.kind == "asteroid":
+                    self.feed.append([f"{vn} hit an asteroid", 5.0])
                 else:
                     self.feed.append([f"{vn} was destroyed", 5.0])
                 del self.feed[:-5]
