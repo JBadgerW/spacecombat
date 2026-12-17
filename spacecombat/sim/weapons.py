@@ -124,15 +124,15 @@ class MissileSpec:
     keep_cone: float = 0.35       # radians (~20 deg) to keep a finished lock
     lock_range: float = 1800.0    # = view range
     cooldown: float = 0.8         # seconds between launches
-    launch_boost: float = 150.0   # starts at the ship's speed plus this ...
-    accel: float = 1400.0         # ... and accelerates (units/s^2) ...
-    max_speed: float = 650.0      # ... up to this: faster than any ship, but
-    turn_rate: float = 1.0        # it turns slowly. A target at full throttle
+    launch_boost: float = 130.0   # starts at the ship's speed plus this ...
+    accel: float = 1200.0         # ... and accelerates (units/s^2) ...
+    max_speed: float = 550.0      # ... up to this: faster than any ship, but
+    turn_rate: float = 0.85       # it turns slowly. A target at full throttle
                                   # that breaks hard while the missile is still
                                   # far off usually escapes; a slow or late one
                                   # doesn't.
-    life: float = 5.0             # seconds of fuel
-    arm_time: float = 0.25        # can't hit anything right after launch
+    life: float = 5.8             # seconds of fuel
+    arm_time: float = 0.3         # can't hit anything right after launch
     damage: float = 45.0          # two hits leave a fresh ship alive: lasers still matter
     fuse: float = 4.0             # proximity fuse: added to the ship's radius
     length: float = 9.0

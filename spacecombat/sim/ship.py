@@ -18,11 +18,11 @@ from .arena import Arena
 
 @dataclass
 class ShipSpec:
-    min_speed: float = 100.0       # units / second
-    max_speed: float = 450.0
-    pitch_rate: float = 1.7        # radians / second at full stick
-    yaw_rate: float = 1.2
-    roll_rate: float = 2.8
+    min_speed: float = 85.0        # units / second
+    max_speed: float = 380.0
+    pitch_rate: float = 1.45       # radians / second at full stick
+    yaw_rate: float = 1.0
+    roll_rate: float = 2.4
     turn_response: float = 7.0     # how quickly turn rate follows the stick (1/s)
     throttle_rate: float = 0.7     # throttle fraction per second at full input
     radius: float = 20.0           # body radius (ramming, missile fuse)

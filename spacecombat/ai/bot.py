@@ -52,19 +52,19 @@ DIFFICULTIES = {
                        fire_range=1000, evade=0.0, burst=0.5, missile_rate=0.15, dodge_dist=200),
     "normal": Difficulty("NORMAL", reaction=0.25, aim_error=0.06, gain=0.65, fire_cone=0.07,
                          fire_range=1300, evade=0.25, burst=0.8, missile_rate=0.35, dodge_dist=400),
-    "ace": Difficulty("ACE", reaction=0.06, aim_error=0.012, gain=1.0, fire_cone=0.035,
+    "ace": Difficulty("ACE", reaction=0.1, aim_error=0.035, gain=1.0, fire_cone=0.035,
                       fire_range=1700, evade=0.85, burst=0.0, missile_rate=1.0, dodge_dist=650),
 }
 
 CALLSIGNS = ["VIPER", "RAVEN", "NOVA", "KESTREL", "ZEPHYR", "COMET", "TALON", "ORBIT",
              "SABRE", "HALO", "EMBER", "GHOST"]
 
-AVOID_TIME = 1.0          # look this many seconds ahead for collisions
+AVOID_TIME = 1.2          # look this many seconds ahead for collisions
 AVOID_MISS = 75.0         # a predicted pass closer than this is a collision
 TAIL_RANGE = 800.0        # an enemy this close behind, aiming at us, is a threat
 TAIL_CONE = 0.25          # radians
 STALEMATE_TIME = 4.0      # seconds of close turning fight before extending
-EXTEND_TIME = 2.5         # seconds of running straight out before re-engaging
+EXTEND_TIME = 2.9         # seconds of running straight out before re-engaging
 
 
 def steer_toward(ship, direction: np.ndarray, gain: float) -> tuple[float, float, float]:

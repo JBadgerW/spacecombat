@@ -11,7 +11,7 @@ from spacecombat.sim.world import World
 
 def test_defaults_are_the_slower_smaller_game():
     t = Tuning()
-    assert t.arena_size == 4000 and t.ship.max_speed == 450
+    assert t.arena_size == 4000 and t.ship.max_speed == 380
     # Lasers can't reach past what you can see, so nothing is shot "around" the wrap.
     assert t.laser.life * (t.laser.speed + t.ship.max_speed) <= t.view_range * 1.05
     assert t.missile.lock_range <= t.view_range
@@ -20,7 +20,7 @@ def test_defaults_are_the_slower_smaller_game():
 def test_overrides_change_only_what_is_listed():
     t = Tuning.from_overrides({"arena_size": 5000, "ship": {"max_speed": 500},
                                "laser": {"hit_radius": 35}, "bogus": 1})
-    assert t.arena_size == 5000 and t.ship.max_speed == 500 and t.ship.min_speed == 100
+    assert t.arena_size == 5000 and t.ship.max_speed == 500 and t.ship.min_speed == 85
     assert t.laser.hit_radius == 35 and t.laser.damage == Tuning().laser.damage
 
 

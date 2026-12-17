@@ -133,7 +133,7 @@ just shows your speed, heading and roll when there's nothing else nearby.
 - You carry 4 (restocked when you respawn). Keep your target within about
   12 deg of the nose for 1 second to lock: a diamond closes in with rising
   beeps, then turns red with a steady tone. Press missile to launch.
-- Missiles fly faster than any ship (650 vs 450) but turn slowly, run 5
+- Missiles fly faster than any ship (550 vs 380) but turn slowly, run 5.8
   seconds and do 45 damage (two hits don't quite kill a fresh ship).
 - **Dodging:** when you hear the alarm and see MISSILE, go to full throttle
   and break hard (pull up) while it is still far off. In testing, breaking
@@ -147,7 +147,7 @@ just shows your speed, heading and roll when there's nothing else nearby.
 
 One set of rules for everyone (you, the bots, and every machine in a LAN
 game: the host's rules are sent to everyone who joins). The arena is a 4,000-unit cube and you can see 1,800 units. Ships
-fly at 100-450. Every number lives in `spacecombat/sim/tuning.py`, and you
+fly at 85-380. Every number lives in `spacecombat/sim/tuning.py`, and you
 can override any of them in `settings.json`:
 
     "tuning": {"arena_size": 5000, "ship": {"max_speed": 500}, "laser": {"hit_radius": 35}}
