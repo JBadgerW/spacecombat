@@ -131,7 +131,7 @@ def test_lan_client_sees_capital_ships():
             time.sleep(0.002)
         assert client.status == "connected"
         # Full game (8 fighters): the guest took a bot's seat; carriers don't count.
-        assert len(world.fighters()) == 8 and len(world.ships) == 10
+        assert len(world.fighters()) == 8 and len(world.ships) == 10 + len(world.guns())
         cw = client.world
         assert cw.rules.capitals
         caps = [s for s in cw.ships.values() if s.is_capital]

@@ -81,7 +81,7 @@ class HostSession:
     def match_info(self) -> dict:
         w = self.world
         return {"rules": w.rules.to_dict(),
-                "asteroids": w.asteroids.to_wire() if w.asteroids is not None else [],
+                "terrain": w.terrain.to_wire(),
                 "tuning": w.tuning.to_dict(), "roster": self.roster(), "host": self.host_name}
 
     def roster(self) -> list:

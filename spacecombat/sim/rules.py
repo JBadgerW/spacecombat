@@ -1,4 +1,7 @@
-"""Match rules: free-for-all or teams, first to the score limit, optional time limit."""
+"""Match rules: free-for-all or teams, first to the score limit, optional time limit.
+
+The score is kills: a point for each pilot you shoot down and each ground gun
+you destroy."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,22 +17,19 @@ class MatchRules:
     mode: str = FFA
     score_limit: int = 10           # kills (FFA) or team kills (teams); 0 = none
     time_limit: float = 0.0         # seconds; 0 = none
-    capitals: bool = False          # team mode: each team has a capital ship to defend
-    powerups: bool = False          # pickups float in the arena
-    asteroids: bool = False         # a field of rocks: cover and obstacles
-    grid: bool = False              # a faint reference grid fills space (visual only)
+    capitals: bool = False          # team mode: each team has a landed carrier to defend
+    powerups: bool = False          # pickups float over the base
 
     def to_dict(self) -> dict:
         return {"mode": self.mode, "score_limit": self.score_limit,
                 "time_limit": self.time_limit, "capitals": self.capitals,
-                "powerups": self.powerups, "asteroids": self.asteroids, "grid": self.grid}
+                "powerups": self.powerups}
 
     @staticmethod
     def from_dict(d: dict) -> "MatchRules":
         return MatchRules(str(d.get("mode", FFA)), int(d.get("score_limit", 0)),
                           float(d.get("time_limit", 0.0)), bool(d.get("capitals", False)),
-                          bool(d.get("powerups", False)), bool(d.get("asteroids", False)),
-                          bool(d.get("grid", False)))
+                          bool(d.get("powerups", False)))
 
 
 @dataclass
@@ -41,8 +41,8 @@ class MatchOver:
 
 
 def fighters(world) -> list:
-    """The pilots' ships (everything except capital ships)."""
-    return [s for s in world.ships.values() if not s.is_capital]
+    """The pilots' ships (not capital ships or ground guns)."""
+    return [s for s in world.ships.values() if s.is_fighter]
 
 
 def team_scores(world) -> dict[int, int]:

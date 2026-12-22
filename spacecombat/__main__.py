@@ -26,16 +26,16 @@ from .audio.synth import Sounds
 from .input.manager import InputManager
 from .match import MatchSetup, build_match
 from .input.controls import ControlState
-from .math3d import lerp_rotation, look_rotation
+from .math3d import attitude, bank_of, heading_climb, lerp_rotation, look_rotation
 from .render.camera import Camera
 from .render.effects import Effects
 from .render import vecfont
 from .render.glow import Glow
-from .render.grid import ReferenceGrid
-from .render.hud import Hud
-from .render.models import (CAPITAL, DART, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS,
-                            ROCK_COLOR, rock_model)
-from .render.starfield import NearStars, SkyStars
+from .render.grid import GroundGrid
+from .render.hud import Hud, pull_up
+from .render.models import CAPITAL, DART, GUN, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS
+from .render.structures import StructureSet
+from .render.starfield import SkyStars
 from .render.wire import WireRenderer
 from .sim.events import Killed
 from .sim.rules import FFA, MatchOver, TEAMS
@@ -46,7 +46,8 @@ from .ui.menus import ConnectingMenu, MatchOverMenu, PauseMenu, TitleMenu, score
 
 MAX_STEPS_PER_FRAME = 5
 DEMO_SETUP = MatchSetup(mode=FFA, bots=6, difficulty="normal", score_limit=0)
-CHASE_BACK, CHASE_UP = 175.0, 16.0      # chase camera offset behind/above the ship
+CHASE_BACK, CHASE_UP = 175.0, 30.0      # chase camera offset behind/above the ship
+CAMERA_BANK = 0.4                       # the view banks this much of the ship's bank
 
 TITLE, PLAYING, OVER = "title", "playing", "over"
 
@@ -135,11 +136,10 @@ class Game:
         arena = self.world.arena
         self.wire = WireRenderer(self.camera, arena)
         self.effects = Effects(arena)
-        self.near_stars = NearStars(arena)
         self.sky = SkyStars()
         self.pending_events: list = []
-        self.rock_models: dict = {}
-        self.grid = ReferenceGrid(self.world.arena.size) if self.world.rules.grid else None
+        self._structures_of = None
+        self.grid = GroundGrid(arena.size)
         self.hud.feed.clear()
         self.hud.killed_by = ""
         self.acc = 0.0
@@ -361,6 +361,8 @@ class Game:
     # ---- rendering --------------------------------------------------------
     def interp(self, ship, alpha: float):
         """Position/orientation between the last two sim ticks, wrap-aware."""
+        if not ship.is_fighter:
+            return ship.pos, ship.R                          # guns and carriers stay put
         arena = self.world.arena
         pos = arena.wrap(ship.prev_pos + arena.delta(ship.prev_pos, ship.pos) * alpha)
         return pos, lerp_rotation(ship.prev_R, ship.R, alpha)
@@ -382,21 +384,26 @@ class Game:
         self.hud.handle(events, world, self.player.id if self.player else 0)
         self.audio.handle(events, world, viewer)
         if self.state == PLAYING and (not self.menus.open or self.net is not None):
-            self.audio.update(self.frame_dt, viewer)
+            self.audio.update(self.frame_dt, viewer,
+                              pull_up=viewer is self.player and viewer.alive and pull_up(world, viewer))
         self.effects.update(self.frame_dt)
         self.hud.update(self.frame_dt)
 
         poses = {sid: self.interp(ship, alpha) for sid, ship in world.ships.items()}
         cam_pos, cam_R = poses[viewer.id]
+        if viewer.is_fighter:
+            # The view banks less than the ship, so the ground stays readable in a turn.
+            heading, climb = heading_climb(cam_R[2])
+            cam_R = attitude(heading, climb, bank_of(cam_R) * CAMERA_BANK)
         chase = self.chase_view or self.state == TITLE
         if chase:
             cam_pos = world.arena.wrap(cam_pos - cam_R[2] * CHASE_BACK + cam_R[1] * CHASE_UP)
+            cam_pos[1] = max(cam_pos[1], 8.0)                  # never under the ground
         self.camera.set_view(cam_pos, cam_R)
         self.sky.draw(surf, self.camera)
-        self.near_stars.draw(surf, self.camera)
-        if self.grid is not None:
-            self.grid.draw(surf, self.camera)
+        self.grid.draw(surf, self.camera)
         self.wire.lines_drawn = 0
+        self.draw_structures(surf)
         for ship in world.ships.values():
             if not ship.alive or (ship is viewer and not chase):
                 continue
@@ -404,8 +411,8 @@ class Game:
                 continue                                     # spawn shield blink
             pos, R = poses[ship.id]
             color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
-            self.wire.draw_model(surf, CAPITAL if ship.is_capital else DART, pos, R, color)
-        self.draw_rocks(surf)
+            model = CAPITAL if ship.is_capital else GUN if ship.is_gun else DART
+            self.wire.draw_model(surf, model, pos, R, color)
         self.draw_powerups(surf)
         self.draw_lasers(surf, alpha)
         self.draw_missiles(surf, alpha)
@@ -430,18 +437,12 @@ class Game:
         self.glow.apply(surf)
         pygame.display.flip()
 
-    def draw_rocks(self, surf):
-        field = self.world.asteroids
-        if field is None:
-            return
-        t = self.world.time
-        centers = field.positions(t, self.world.arena)
-        models = self.rock_models
-        for i in range(len(field)):
-            key = int(field.seed[i])
-            if key not in models:
-                models[key] = rock_model(key, float(field.radius[i]))
-            self.wire.draw_model(surf, models[key], centers[i], field.rotation(i, t), ROCK_COLOR)
+    def draw_structures(self, surf):
+        terrain = self.world.terrain
+        if self._structures_of is not terrain:              # a new match (or LAN layout)
+            self._structures_of = terrain
+            self.structures = StructureSet(terrain)
+        self.wire.lines_drawn += self.structures.draw(surf, self.camera, self.world.arena, self.wire)
 
     def draw_powerups(self, surf):
         """Power-ups spin slowly in place, each kind its own shape and colour."""
@@ -526,7 +527,7 @@ class Game:
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="spacecombat", description="Arcade 3D wireframe space combat")
+    ap = argparse.ArgumentParser(prog="spacecombat", description="Arcade wireframe combat over an enemy base")
     ap.add_argument("--quick", action="store_true",
                     help="skip the title screen and start a match with your last settings")
     ap.add_argument("--bots", type=int, help="number of bots (with --quick)")

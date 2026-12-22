@@ -11,8 +11,7 @@ How a CombatBot flies:
     aiming error. Between looks it extrapolates the target's last-seen motion.
     That delay is what makes easy bots sloppy and aces sharp.
   * Every tick it steers its nose toward the lead point (where its shots will
-    meet the target), banking so the target is "above" it and pulling, like a
-    fighter pilot, because pitch is faster than yaw.
+    meet the target): turning onto its bearing and climbing or diving to it.
   * It fires when the lead point is inside its firing cone and within range.
   * It breaks off to avoid ramming, and jinks when an enemy on its tail is
     actually hitting it.
@@ -21,6 +20,9 @@ How a CombatBot flies:
   * Missiles: it launches now and then while it holds a lock. When a missile
     is chasing it, it runs at full throttle and breaks hard once the missile
     is within its dodge distance (aces break early, which usually works).
+  * Over everything else, it watches the terrain (terrain_safety): it won't
+    dive lower than it can pull out of, and it climbs over or turns away from
+    a structure ahead. Ground guns are targets too, but it prefers pilots.
 """
 from __future__ import annotations
 
@@ -29,7 +31,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from dataclasses import replace
+
 from ..input.controls import ControlState
+from ..math3d import heading_climb, wrap_angle
 from ..sim.aim import lead_point
 
 
@@ -65,26 +70,67 @@ TAIL_RANGE = 800.0        # an enemy this close behind, aiming at us, is a threa
 TAIL_CONE = 0.25          # radians
 STALEMATE_TIME = 4.0      # seconds of close turning fight before extending
 EXTEND_TIME = 2.9         # seconds of running straight out before re-engaging
+FLOOR = 55.0              # bots keep at least this much air under them
+LOOK_AHEAD = 1.1          # seconds: how far ahead they check for structures
 
 
 def steer_toward(ship, direction: np.ndarray, gain: float) -> tuple[float, float, float]:
-    """Stick commands (pitch, yaw, roll) that turn the ship's nose toward `direction`."""
-    x, y, z = ship.R @ direction            # target direction in the ship's own frame
-    off = math.atan2(math.hypot(x, y), z)   # angle off the nose, 0..pi
-    pitch_err = math.atan2(y, max(z, 0.0) + 1e-6) if z > 0 else (math.pi / 2 if y >= 0 else -math.pi / 2)
-    yaw_err = math.atan2(x, max(z, 0.0) + 1e-6) if z > 0 else (math.pi / 2 if x >= 0 else -math.pi / 2)
-    # Damp with current turn rates so the nose settles instead of wobbling.
-    av = ship.ang_vel
-    pitch = 6.0 * pitch_err - 0.45 * av[0]
-    yaw = 6.0 * yaw_err - 0.45 * av[1]
-    # Bank to put the target overhead when it's well off the nose.
-    roll = 0.0
-    if off > 0.25 and math.hypot(x, y) > 1e-6:
-        bank = math.atan2(x, y)             # 0 when the target is straight "up"
-        roll = 2.0 * bank * min(1.0, (off - 0.25) * 3)
-    roll -= 0.25 * av[2]
-    clamp = lambda v: max(-gain, min(gain, v))  # noqa: E731
-    return clamp(pitch), clamp(yaw), clamp(roll)
+    """Stick commands (pitch, yaw, roll) that turn the ship's nose toward
+    `direction`: left/right onto its bearing, and the climb angle to match."""
+    heading, _ = heading_climb(ship.forward)
+    want_heading, want_climb = heading_climb(direction / max(float(np.linalg.norm(direction)), 1e-9))
+    err = wrap_angle(want_heading - heading)
+    yaw = 2.5 * err - 0.3 * float(ship.ang_vel[1])        # damped, so it settles on the bearing
+    spec = ship.spec
+    pitch = want_climb / spec.max_climb if spec.max_climb else 0.0
+    clamp = lambda v, g: max(-g, min(g, v))  # noqa: E731
+    return clamp(pitch, max(gain, 0.6)), clamp(yaw, gain), 0.0
+
+
+def _structure_ahead(world, ship, memo: dict | None):
+    """(structure index, distance) of the first structure along the ship's
+    path in the next LOOK_AHEAD seconds, or None. With a memo, it's only
+    worked out every third tick (staggered between ships)."""
+    if memo is not None and (world.tick + ship.id) % 3 and "ahead" in memo:
+        return memo["ahead"]
+    terrain = world.terrain
+    out = None
+    if len(terrain):
+        reach = ship.speed * LOOK_AHEAD + 40.0
+        hit, t, k = terrain.segment_hits(world.arena, ship.pos[None, :], (ship.forward * reach)[None, :],
+                                         margin=30.0, ground=False)
+        if hit[0]:
+            out = int(k[0]), float(t[0]) * reach
+    if memo is not None:
+        memo["ahead"] = out
+    return out
+
+
+def terrain_safety(world, ship, ctl: ControlState, memo: dict | None = None) -> ControlState:
+    """Override the stick when the ground or a structure is coming up."""
+    spec = ship.spec
+    _, climb = heading_climb(ship.forward)
+    alt = float(ship.pos[1])
+    # Height lost while levelling out from a dive, if it starts now.
+    sink = 0.0
+    if climb < 0 and spec.pitch_rate:
+        sink = ship.speed * (-climb) * (-climb / spec.pitch_rate) * 0.6 + ship.speed * -climb * 0.15
+    lowest = (FLOOR - (alt - sink)) / 200.0          # -1 well clear .. 0 at the floor .. + below it
+    pitch = max(ctl.pitch, max(-1.0, min(1.0, lowest * 2 if lowest > 0 else lowest)))
+    yaw, throttle = ctl.yaw + ctl.roll, ctl.throttle
+
+    terrain = world.terrain
+    ahead = _structure_ahead(world, ship, memo)
+    if ahead is not None:
+        k, dist = ahead
+        if terrain.top(k) + 45.0 < min(alt + dist * 0.45, world.arena.ceiling - 20.0):
+            pitch = 1.0                                            # climb over it
+        else:                                                      # turn away from it
+            rel = world.arena.delta(ship.pos, terrain.center[k])
+            yaw = -1.0 if float(rel @ ship.R[0]) > 0 else 1.0
+            pitch = max(pitch, 0.0)
+            throttle = -1.0
+    return replace(ctl, pitch=pitch, yaw=max(-1.0, min(1.0, yaw)), roll=0.0, throttle=throttle)
 
 
 class CombatBot:
@@ -106,10 +152,12 @@ class CombatBot:
         self.extending = 0.0
         self.want_missile = False
         self.breaking = 0.0
+        self.break_dir = 1.0
         # In Capital Ships matches, raiders go after the enemy capital ship;
         # the rest mostly fight fighters (and defend their own).
         self.raider = ship_id % 3 == 0
         self.goal_powerup = 0       # id of a power-up we're flying to (0 = none)
+        self.memo: dict = {}        # terrain_safety's notes between ticks
 
     # ---- perception -------------------------------------------------------
     def _threat(self, world, ship):
@@ -130,17 +178,22 @@ class CombatBot:
             return attacker
         current = world.ships.get(self.target_id)
 
-        def cost(e):
-            rel = world.arena.delta(ship.pos, e.pos)
-            d = float(np.linalg.norm(rel))
-            ahead = float(rel @ ship.forward) / max(d, 1e-6)
-            c = d * (1.6 - 0.6 * ahead)              # prefer targets in front
+        rel = world.arena.delta(ship.pos, np.array([e.pos for e in enemies]))
+        dist = np.linalg.norm(rel, axis=1)
+        ahead = rel @ ship.forward / np.maximum(dist, 1e-6)
+        hidden = ~world.lines_clear(ship.pos, rel) & (dist < 2000)
+
+        def cost(k):
+            e = enemies[k]
+            c = dist[k] * (1.6 - 0.6 * ahead[k])     # prefer targets in front
             if e.is_capital:
                 c *= 0.5 if self.raider else 3.0
-            if d < 2000 and not world.line_clear(ship.pos, e.pos):
-                c *= 1.6                             # hidden behind a rock
+            elif e.is_gun:
+                c *= 0.9 if self.raider else 1.8     # pilots first, mostly
+            if hidden[k]:
+                c *= 1.6                             # behind a structure
             return c * (0.7 if e is current else 1.0)  # and some loyalty
-        return min(enemies, key=cost)
+        return enemies[min(range(len(enemies)), key=cost)]
 
     def _look(self, world, ship):
         sk = self.skill
@@ -187,6 +240,9 @@ class CombatBot:
         if ship is None or not ship.alive:
             self.trigger_time = 0.0
             return ControlState()
+        return terrain_safety(world, ship, self._decide(world, ship, dt), self.memo)
+
+    def _decide(self, world, ship, dt: float) -> ControlState:
         sk = self.skill
         self.look_timer -= dt
         if self.look_timer <= 0:
@@ -195,10 +251,14 @@ class CombatBot:
         self.seen_age += dt
         arena = world.arena
 
-        # Avoid ramming: predict the closest approach to every ship (for a
-        # capital ship, to the nearest part of its hull).
-        for other in world.ships.values():
-            if other is ship or not other.alive:
+        # Avoid ramming: predict the closest approach to every ship nearby (for
+        # a capital ship, to the nearest part of its hull).
+        others, positions = world.alive_positions()
+        offsets = arena.delta(ship.pos, positions)
+        near = np.einsum("ij,ij->i", offsets, offsets) < 1000.0 ** 2
+        for j in np.nonzero(near)[0]:
+            other = others[j]
+            if other is ship:
                 continue
             margin = AVOID_MISS
             if other.is_capital:
@@ -208,8 +268,6 @@ class CombatBot:
                 margin = AVOID_MISS + hull_r
             else:
                 rel = arena.delta(ship.pos, other.pos)
-            if float(rel @ rel) > 1000.0 ** 2:
-                continue
             vrel = other.velocity - ship.velocity
             vv = float(vrel @ vrel)
             t = -float(rel @ vrel) / vv if vv > 1e-6 else 0.0
@@ -225,36 +283,21 @@ class CombatBot:
                     return ControlState(pitch=p, yaw=y, roll=r, throttle=1.0,
                                         select_target=self.target_id)
 
-        # Avoid rocks the same way: where will we pass closest to each one?
-        centers, radii = world.rocks()
-        if len(radii):
-            rel = arena.delta(ship.pos, centers)
-            v = ship.velocity
-            vv = max(float(v @ v), 1e-6)
-            t = np.clip(rel @ v / vv, 0.0, AVOID_TIME)
-            miss = rel - t[:, None] * v[None, :]
-            gap = np.linalg.norm(miss, axis=1) - radii
-            k = int(np.argmin(gap))
-            if gap[k] < AVOID_MISS * 0.8 and float(rel[k] @ v) > 0:
-                away = -miss[k]
-                away -= (away @ ship.forward) * ship.forward
-                n = float(np.linalg.norm(away))
-                away = away / n if n > 1e-3 else ship.R[1]
-                p, y, r = steer_toward(ship, ship.forward * 0.3 + away, 1.0)
-                return ControlState(pitch=p, yaw=y, roll=r, throttle=0.0,
-                                    select_target=self.target_id)
-
         # Missile defence: run, then break hard when it gets close.
         running = False
         if ship.incoming:
-            near = min((float(np.linalg.norm(arena.delta(m.pos, ship.pos)))
-                        for m in world.missiles if m.target_id == ship.id), default=1e9)
-            if near < sk.dodge_dist:
-                self.breaking = 1.2
+            chasing = [m for m in world.missiles if m.target_id == ship.id]
+            nearest = min(chasing, key=lambda m: float(np.linalg.norm(arena.delta(m.pos, ship.pos))),
+                          default=None)
+            if nearest is not None:
+                rel = arena.delta(ship.pos, nearest.pos)
+                if float(np.linalg.norm(rel)) < sk.dodge_dist and self.breaking <= 0:
+                    self.breaking = 1.2
+                    self.break_dir = 1.0 if float(rel @ ship.R[0]) >= 0 else -1.0   # turn into it
             running = True
         if self.breaking > 0:
             self.breaking -= dt
-            return ControlState(pitch=1.0, throttle=1.0, select_target=self.target_id)
+            return ControlState(yaw=self.break_dir, pitch=0.3, throttle=1.0, select_target=self.target_id)
 
         if self.evading > 0:
             self.evading -= dt
@@ -278,7 +321,7 @@ class CombatBot:
 
         if self.seen_pos is None:
             # Nobody to fight: cruise in a lazy curve.
-            return ControlState(pitch=0.15, roll=0.1, throttle=-0.2)
+            return ControlState(yaw=0.15, throttle=-0.2)
 
         # Where the target probably is now, and where to aim to hit it.
         guess = self.seen_pos + self.seen_vel * self.seen_age
@@ -310,9 +353,11 @@ class CombatBot:
         else:
             throttle = -1.0
 
-        # Strafing runs on a capital ship: pull out before getting too close.
+        # Strafing runs on a capital ship or a gun: pull out before getting too close.
         if target is not None and target.is_capital and dist < 420:
             self.extending = EXTEND_TIME * float(self.rng.uniform(0.6, 1.0))
+        elif target is not None and target.is_gun and dist < 260:
+            self.extending = EXTEND_TIME * float(self.rng.uniform(0.5, 0.8))
 
         # Trigger discipline.
         # The cone widens by the target's apparent size: close targets are big.
@@ -346,12 +391,15 @@ class WanderBot:
         self.rng = rng
         self.state = ControlState()
         self.timer = 0.0
+        self.memo: dict = {}
 
     def think(self, world, dt: float) -> ControlState:
         self.timer -= dt
         if self.timer <= 0.0:
             self.timer = float(self.rng.uniform(1.0, 3.5))
-            p, y, r = self.rng.uniform(-0.6, 0.6, size=3)
-            self.state = ControlState(pitch=p, yaw=y, roll=r * 0.5,
-                                      throttle=float(self.rng.uniform(-0.3, 0.3)))
-        return self.state
+            p, y = self.rng.uniform(-0.6, 0.6, size=2)
+            self.state = ControlState(pitch=p, yaw=y, throttle=float(self.rng.uniform(-0.3, 0.3)))
+        ship = world.ships.get(self.ship_id)
+        if ship is None or not ship.alive:
+            return self.state
+        return terrain_safety(world, ship, self.state, self.memo)

@@ -11,7 +11,7 @@ from spacecombat.sim.world import RESPAWN_TIME, World
 FIRE = ControlState(fire=True)
 
 
-def duel(arena_size=6000, gap=400.0, start=(100.0, 3000.0, 3000.0)):
+def duel(arena_size=6000, gap=400.0, start=(100.0, 300.0, 3000.0)):
     """Shooter at `start` facing +x; target `gap` ahead, facing away."""
     w = World(Arena(arena_size), seed=2)
     east = look_rotation([1, 0, 0])
@@ -39,7 +39,7 @@ def test_lasers_hit_and_damage():
 
 def test_laser_hits_across_the_wrap():
     # Shooter near the +x face, target just past it on the other side.
-    w, a, b = duel(start=(5900.0, 3000.0, 3000.0), gap=300.0)
+    w, a, b = duel(start=(5900.0, 300.0, 3000.0), gap=300.0)
     assert b.pos[0] < 300                      # target really is on the far side
     ev = run(w, 20, {a.id: FIRE})
     assert any(isinstance(e, Hit) and e.target_id == b.id for e in ev)

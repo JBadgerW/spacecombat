@@ -79,7 +79,7 @@ def test_title_to_setup_to_match(isolated_config):
             press(g, pygame.K_DOWN)
         press(g, pygame.K_RETURN)
         assert g.state == "playing" and not g.menus.open
-        teams = sorted(s.team for s in g.world.ships.values())
+        teams = sorted(s.team for s in g.world.fighters())
         assert teams == [1, 1, 2, 2, 2]     # player on red; the odd bot joins the other team
         assert json.loads(config.config_path().read_text())["match"]["mode"] == "team"
         g.render(0.0)

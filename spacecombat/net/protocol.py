@@ -24,7 +24,7 @@ from ..sim import events as ev
 from ..sim.rules import MatchOver
 
 MAGIC = b"SC"
-VERSION = 3
+VERSION = 4
 GAME_PORT = 47800
 DISCOVERY_PORT = 47801
 MAX_PACKET = 65000

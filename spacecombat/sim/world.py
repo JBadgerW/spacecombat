@@ -10,10 +10,9 @@ import math
 import numpy as np
 
 from ..input.controls import ControlState
-from ..math3d import look_rotation, random_rotation
+from ..math3d import attitude, heading_climb
 from .aim import lead_point
 from .arena import Arena
-from .asteroids import AsteroidField, segments_vs_spheres
 from .capital import hull_centers
 from .collision import segments_hit_sphere, spheres_overlap
 from .rules import TEAM_COLORS, TEAM_NAMES, MatchRules, check_end, fighters
@@ -21,6 +20,7 @@ from .events import (Hit, Impact, Killed, LaserFired, MissileFired, MissileGone,
                      Respawned)
 from .powerups import KINDS, Powerup
 from .ship import Ship
+from .terrain import GUN_COLOR, GUN_TEAM, Terrain
 from .tuning import Tuning
 from .weapons import LaserBank, Missile, turn_toward
 
@@ -39,7 +39,7 @@ class World:
                  view_range_fraction: float | None = None, rules: MatchRules | None = None,
                  tuning: Tuning | None = None):
         self.tuning = tuning or Tuning()
-        self.arena = arena or Arena(self.tuning.arena_size)
+        self.arena = arena or self.tuning.make_arena()
         if view_range_fraction is None:
             view_range_fraction = self.tuning.view_range_fraction
         self.rules = rules or MatchRules(score_limit=0)
@@ -55,9 +55,9 @@ class World:
         self._next_id = 1
         self._ram_cooldowns: dict[tuple[int, int], float] = {}
         self._hull_cache: dict[int, tuple] = {}      # capital id -> (tick, pos, centres)
+        self._alive_cache: tuple = (-1, [], np.zeros((0, 3)))
         self.powerups: list[Powerup] = []
-        self.asteroids: AsteroidField | None = None
-        self._rock_cache = (-1.0, np.zeros((0, 3)))
+        self.terrain = Terrain()                     # flat and empty until setup_base()
         self._powerup_due: list[float] = []          # times at which taken ones reappear
         self._next_powerup = 1
 
@@ -68,7 +68,8 @@ class World:
         if ship_id is None:
             ship_id = self._next_id
         self._next_id = max(self._next_id, ship_id) + 1
-        spec = self.tuning.capital.ship_spec() if kind == "capital" else self.tuning.ship
+        spec = (self.tuning.capital.ship_spec() if kind == "capital" else
+                self.tuning.guns.ship_spec() if kind == "gun" else self.tuning.ship)
         ship = Ship(id=ship_id, name=name, team=team, color=color, spec=spec, kind=kind)
         if kind == "capital":
             ship.turret_cd = [0.0] * len(self.tuning.capital.turrets)
@@ -80,21 +81,35 @@ class World:
         return ship
 
     def add_capital(self, team: int) -> Ship:
-        """A team's capital ship. Red's and Blue's sit half an arena apart and
-        cruise in opposite directions, so they never meet."""
+        """A team's capital ship, landed on the base. Red's and Blue's sit half
+        an arena apart, facing opposite ways."""
         L = self.arena.size
         x = 0.25 * L if team == 1 else 0.75 * L
-        heading = 1.0 if team == 1 else -1.0
-        fwd = np.array([0.0, 0.0, heading])
-        R = np.array([np.cross(np.array([0.0, 1.0, 0.0]), fwd), [0.0, 1.0, 0.0], fwd])
+        R = attitude(0.0 if team == 1 else np.pi, 0.0)
         return self.add_ship(f"{TEAM_NAMES[team]} CARRIER", team=team, color=TEAM_COLORS[team],
-                             pos=np.array([x, 0.5 * L, 0.5 * L]), R=R, kind="capital")
+                             pos=np.array([x, self.tuning.capital.hull_radius, 0.5 * L]), R=R,
+                             kind="capital")
 
     def capital_of(self, team: int) -> Ship | None:
         for s in self.ships.values():
             if s.is_capital and s.team == team:
                 return s
         return None
+
+    def alive_positions(self) -> tuple[list[Ship], np.ndarray]:
+        """Every live ship and their positions as one (n,3) array, as they
+        stand at the start of this tick (the bots look at this while thinking)."""
+        if self._alive_cache[0] != self.tick:
+            alive = [s for s in self.ships.values() if s.alive]
+            pos = np.array([s.pos for s in alive]) if alive else np.zeros((0, 3))
+            self._alive_cache = (self.tick, alive, pos)
+        return self._alive_cache[1], self._alive_cache[2]
+
+    def _capital_reach(self, ships: list[Ship]) -> np.ndarray:
+        """How far each ship's hit volume reaches beyond its centre (beyond a
+        fighter's own small radius, which callers allow for)."""
+        cap = self.tuning.capital
+        return np.array([cap.length / 2 + cap.hull_radius if s.is_capital else 0.0 for s in ships])
 
     def fighters(self) -> list[Ship]:
         return fighters(self)
@@ -121,26 +136,30 @@ class World:
         self._ram_cooldowns = {k: v for k, v in self._ram_cooldowns.items() if ship_id not in k}
 
     def is_enemy(self, a: Ship, b: Ship) -> bool:
-        return a.id != b.id and (a.team == 0 or a.team != b.team)
+        return a.id != b.id and (a.team == 0 or a.team != b.team) and not (a.is_gun and b.is_gun)
 
     def enemies_of(self, ship: Ship) -> list[Ship]:
         return [s for s in self.ships.values() if s.alive and self.is_enemy(ship, s)]
 
     def _spawn_pose(self, ship: Ship) -> tuple[np.ndarray, np.ndarray]:
-        """Where a ship (re)appears: beside its team's capital ship if it has
-        one (flying the same way), otherwise far from enemies."""
-        base = self.capital_of(ship.team) if ship.team and not ship.is_capital else None
+        """Where a ship (re)appears: a gun where it stands; a fighter beside
+        its team's capital ship if it has one (flying the same way), otherwise
+        far from enemies, flying level."""
+        if ship.is_gun:
+            return ship.pos.copy(), ship.R.copy()
+        base = self.capital_of(ship.team) if ship.team and ship.is_fighter else None
         if base is not None and base.alive:
-            lo, hi = self.tuning.capital.spawn_side
+            spec = self.tuning.capital
+            lo, hi = spec.spawn_side
             for _ in range(12):
                 side = float(self.rng.choice([-1.0, 1.0]))
-                off = (base.R[0] * side * self.rng.uniform(lo, hi) + base.R[1] * self.rng.uniform(-150, 150)
-                       + base.R[2] * self.rng.uniform(-200, 200))
+                off = base.R[0] * side * self.rng.uniform(lo, hi) + base.R[2] * self.rng.uniform(-200, 200)
                 pos = self.arena.wrap(base.pos + off)
-                if self.clear_of_rocks(pos, ship.spec.radius + 60):
+                pos[1] = self.rng.uniform(*spec.spawn_height)
+                if self.terrain.clear(self.arena, pos, ship.spec.radius + 60):
                     break
             return pos, base.R.copy()
-        return self.spawn_point(ship), random_rotation(self.rng)
+        return self.spawn_point(ship), attitude(float(self.rng.uniform(-np.pi, np.pi)), 0.0)
 
     def spawn_point(self, for_ship: Ship | None = None) -> np.ndarray:
         """A random point, chosen to be as far as possible from enemies."""
@@ -148,7 +167,7 @@ class World:
                   if s.alive and (for_ship is None or self.is_enemy(for_ship, s))]
         best, best_d = self.arena.random_point(self.rng), -1.0
         for _ in range(20):
-            if self.clear_of_rocks(best, 80):
+            if self.terrain.clear(self.arena, best, 120):
                 break
             best = self.arena.random_point(self.rng)
         if not others:
@@ -156,72 +175,70 @@ class World:
         others = np.array(others)
         for _ in range(SPAWN_CANDIDATES):
             p = self.arena.random_point(self.rng)
-            if not self.clear_of_rocks(p, 80):
+            if not self.terrain.clear(self.arena, p, 120):
                 continue
             d = float(self.arena.distance(p, others).min())
             if d > best_d:
                 best, best_d = p, d
         return best
 
-    # ---- asteroids ------------------------------------------------------
-    def setup_asteroids(self) -> None:
-        """Make the match's asteroid field (call after any capital ships exist)."""
-        lanes = [(float(s.pos[0]), float(s.pos[1])) for s in self.ships.values() if s.is_capital]
-        self.asteroids = AsteroidField.generate(self.rng, self.arena, self.tuning.asteroid, lanes)
-        self._rock_cache = (-1.0, np.zeros((0, 3)))
-        for s in self.ships.values():                  # nobody starts inside a rock
-            if not s.is_capital and not self.clear_of_rocks(s.pos, s.spec.radius + 60):
+    # ---- the base: structures and guns -----------------------------------
+    def setup_base(self) -> None:
+        """Lay out the match's structures and ground guns (call after any
+        capital ships exist, so they're left room)."""
+        clear = self.tuning.terrain.keep_clear
+        keep_out = [(float(s.pos[0]), float(s.pos[2]), clear) for s in self.ships.values() if s.is_capital]
+        self.terrain = Terrain.generate(self.rng, self.arena, self.tuning.terrain, keep_out)
+        for i, site in enumerate(self.terrain.gun_sites(self.rng, self.arena, self.tuning.guns, keep_out)):
+            heading = float(self.rng.uniform(-np.pi, np.pi))
+            self.add_ship(f"GUN {i + 1}", team=GUN_TEAM, color=GUN_COLOR, pos=site,
+                          R=attitude(heading, 0.0), kind="gun")
+        for s in self.ships.values():                  # nobody starts inside a structure
+            if s.is_fighter and not self.terrain.clear(self.arena, s.pos, s.spec.radius + 60):
                 s.pos, s.R = self._spawn_pose(s)
                 s.snap()
 
-    def rocks(self) -> tuple[np.ndarray, np.ndarray]:
-        """Asteroid centres and radii right now ((0,3) and (0,) if none)."""
-        if self.asteroids is None or not len(self.asteroids):
-            return np.zeros((0, 3)), np.zeros(0)
-        if self._rock_cache[0] != self.time:
-            self._rock_cache = (self.time, self.asteroids.positions(self.time, self.arena))
-        return self._rock_cache[1], self.asteroids.radius
-
-    def clear_of_rocks(self, pos: np.ndarray, margin: float) -> bool:
-        centers, radii = self.rocks()
-        if not len(radii):
-            return True
-        return bool((self.arena.distance(pos, centers) > radii + margin).all())
+    def guns(self) -> list[Ship]:
+        return [s for s in self.ships.values() if s.is_gun]
 
     def line_clear(self, a: np.ndarray, b: np.ndarray) -> bool:
-        """True if no asteroid blocks the straight line from a to b."""
-        centers, radii = self.rocks()
-        if not len(radii):
-            return True
-        hit, _, _ = segments_vs_spheres(self.arena, a[None, :], self.arena.delta(a, b)[None, :],
-                                        centers, radii)
-        return not bool(hit[0])
+        """True if no structure (and not the ground) blocks the straight line from a to b."""
+        return self.terrain.line_clear(self.arena, a, b)
 
-    def _rock_crashes(self, ships: list, events: list) -> None:
-        """Ships that fly into a rock bounce off it and take damage."""
-        centers, radii = self.rocks()
-        if not len(radii):
-            return
-        dmg = self.tuning.asteroid.crash_damage
+    def lines_clear(self, a: np.ndarray, offsets: np.ndarray) -> np.ndarray:
+        """line_clear from a to each of a + offsets (k,3), all at once."""
+        hit, _, _ = self.terrain.segment_hits(self.arena, np.broadcast_to(a, offsets.shape), offsets)
+        return ~hit
+
+    def _crashes(self, ships: list, events: list) -> None:
+        """Fighters that hit the ground or a structure bounce off it and take
+        damage: a glancing scrape a little, a head-on hit a lot."""
+        spec = self.tuning.terrain
         for ship in ships:
-            if not ship.alive or ship.is_capital:
+            if not ship.alive or not ship.is_fighter:
                 continue
-            rel = self.arena.delta(centers, ship.pos)                 # rock -> ship
-            d = np.linalg.norm(rel, axis=1)
-            k = int(np.argmin(d - radii))
-            reach = radii[k] + ship.spec.radius
-            if d[k] >= reach:
-                continue
-            n = rel[k] / max(d[k], 1e-6)
-            ship.pos = self.arena.wrap(centers[k] + n * (reach + 1.0))
+            if ship.pos[1] < spec.clearance:
+                k, n, depth = -1, np.array([0.0, 1.0, 0.0]), spec.clearance - float(ship.pos[1])
+            else:
+                hit = self.terrain.push_out(self.arena, ship.pos, ship.spec.radius * 0.8)
+                if hit is None:
+                    continue
+                k, n, depth = hit
+            ship.pos = self.arena.wrap(ship.pos + n * (depth + 0.5))
             f = ship.forward
-            if f @ n < 0:                                              # heading in: bounce
-                ship.R = look_rotation(f - 2 * (f @ n) * n, ship.R[1])
-                ship.ang_vel *= 0.3
-            key = (ship.id, -1 - k)
+            head_on = max(0.0, -float(f @ n))
+            if f @ n < 0:                              # heading in: bounce off
+                out = f - 2 * (f @ n) * n
+                heading, climb = heading_climb(out / max(float(np.linalg.norm(out)), 1e-9))
+                if n[1] > 0.5:
+                    climb = max(climb, 0.25)           # off the ground (or a roof): climbing away
+                ship.R = attitude(heading, min(climb, ship.spec.max_climb))
+                ship.ang_vel[:] = 0.0
+            key = (ship.id, -2 - k)
             if key not in self._ram_cooldowns:
                 self._ram_cooldowns[key] = 0.5
-                self.damage(ship, dmg, 0, self.arena.wrap(centers[k] + n * radii[k]), "asteroid", events)
+                where = self.arena.wrap(ship.pos - n * ship.spec.radius * 0.8)
+                self.damage(ship, spec.crash_damage + spec.crash_severe * head_on, 0, where, "crash", events)
 
     # ---- power-ups ------------------------------------------------------
     def setup_powerups(self) -> None:
@@ -234,12 +251,13 @@ class World:
     def _place_powerup(self) -> None:
         spec = self.tuning.powerup
         caps = [s.pos for s in self.ships.values() if s.is_capital]
-        pos = self.arena.random_point(self.rng)
+        low, high = 70.0, 0.6 * self.arena.ceiling
+        pos = self.arena.random_point(self.rng, low, high)
         for _ in range(30):
             near_cap = caps and float(self.arena.distance(pos, np.array(caps)).min()) <= spec.clearance
-            if not near_cap and self.clear_of_rocks(pos, spec.radius + 30):
+            if not near_cap and self.terrain.clear(self.arena, pos, spec.radius + 30):
                 break
-            pos = self.arena.random_point(self.rng)
+            pos = self.arena.random_point(self.rng, low, high)
         kind = KINDS[int(self.rng.integers(len(KINDS)))]
         self.powerups.append(Powerup(self._next_powerup, kind, pos))
         self._next_powerup += 1
@@ -257,7 +275,7 @@ class World:
         pts = np.array([p.pos for p in self.powerups])
         taken = set()
         for ship in self.ships.values():
-            if not ship.alive or ship.is_capital:
+            if not ship.alive or not ship.is_fighter:
                 continue
             d = np.linalg.norm(self.arena.delta(ship.pos, pts), axis=1)
             for k in np.nonzero(d <= spec.radius + ship.spec.radius)[0]:
@@ -328,12 +346,13 @@ class World:
     def _kill(self, ship: Ship, killer_id: int, kind: str, events: list) -> None:
         ship.alive = False
         ship.shields = 0.0
-        ship.respawn_timer = RESPAWN_TIME
+        ship.respawn_timer = self.tuning.guns.rebuild if ship.is_gun else RESPAWN_TIME
         ship.deaths += 1
         killer = self.ships.get(killer_id)
-        # Kills count for pilots only: not turret kills, and not the capital ship itself
-        # (destroying that wins the match instead).
-        if killer is not None and killer is not ship and not killer.is_capital and not ship.is_capital:
+        # Kills count for pilots only (not guns or turrets), for destroying a
+        # pilot or a ground gun; not a capital ship (destroying that wins the
+        # match instead).
+        if killer is not None and killer is not ship and killer.is_fighter and not ship.is_capital:
             killer.kills += 1
         events.append(Killed(ship.id, killer_id, ship.pos.copy(), ship.R.copy(), ship.velocity, kind))
         ship.snap()
@@ -342,7 +361,7 @@ class World:
         ship.pos, ship.R = self._spawn_pose(ship)
         ship.alive = True
         ship.shields = ship.spec.max_shields
-        ship.invulnerable = SPAWN_PROTECTION
+        ship.invulnerable = 0.0 if ship.is_gun else SPAWN_PROTECTION
         ship.since_hit = 99.0
         ship.throttle = 0.5
         ship.ang_vel[:] = 0.0
@@ -432,15 +451,17 @@ class World:
                 if n > 1e-6:
                     m.dir = turn_toward(m.dir, aim / n, self.tuning.missile.turn_rate * dt)
             move = m.dir * m.speed * dt
-            centers, radii = self.rocks()
-            if len(radii):
-                rh, rt, _ = segments_vs_spheres(self.arena, m.pos[None, :], move[None, :], centers, radii)
-                if rh[0]:
-                    events.append(MissileGone(self.arena.wrap(m.pos + move * rt[0])))
-                    continue
+            rh, rt, _ = self.terrain.segment_hits(self.arena, m.pos[None, :], move[None, :])
+            if rh[0]:
+                events.append(MissileGone(self.arena.wrap(m.pos + move * rt[0])))
+                continue
             hit_ship, hit_t = None, 2.0
             if m.age >= self.tuning.missile.arm_time:
-                for s in self.ships.values():
+                others, where = self.alive_positions()
+                gap = np.linalg.norm(self.arena.delta(m.pos, where), axis=1)
+                reach = float(np.linalg.norm(move)) + self.tuning.missile.fuse + 60.0
+                for j in np.nonzero(gap < reach + self._capital_reach(others))[0]:
+                    s = others[j]
                     if not s.alive or s.id == m.owner or (m.team and s.team == m.team):
                         continue
                     centers, radius = self.hit_spheres(s, s.spec.radius)
@@ -476,11 +497,18 @@ class World:
 
         for ship in ships:
             if ship.is_capital:
+                ship.snap()                              # landed: it never moves
                 if ship.alive:
-                    ship.step(idle, dt, self.arena)
                     self._turrets(ship, dt, events)
+                continue
+            if ship.is_gun:
+                ship.snap()
+                if ship.alive:
+                    self._gun(ship, dt, events)
                 else:
-                    ship.snap()
+                    ship.respawn_timer -= dt
+                    if ship.respawn_timer <= 0:
+                        self.respawn(ship, events)
                 continue
             if not ship.alive:
                 ship.snap()
@@ -510,14 +538,18 @@ class World:
                 self._fire(ship, events)
 
         laser = self.tuning.laser
-        turret_damage = self.tuning.capital.turret_damage
         blocked: list = []
-        rocks = self.rocks() if self.asteroids is not None else None
+        terrain, arena = self.terrain, self.arena
         for owner, target, pos in self.lasers.step(dt, self.arena, ships, laser.hit_radius,
                                                    lambda s: self.hit_spheres(s, laser.hit_radius),
-                                                   blockers=rocks, blocked=blocked):
+                                                   blocker=lambda a, m: terrain.segment_hits(arena, a, m)[:2],
+                                                   blocked=blocked):
             shooter = self.ships.get(owner)
-            amount = turret_damage if shooter is not None and shooter.is_capital else laser.damage
+            amount = laser.damage
+            if shooter is not None and shooter.is_capital:
+                amount = self.tuning.capital.turret_damage
+            elif shooter is not None and shooter.is_gun:
+                amount = self.tuning.guns.damage
             if target.is_capital:
                 amount *= self.tuning.capital.laser_armor
             self.damage(target, amount, owner, pos, "laser", events)
@@ -527,7 +559,7 @@ class World:
         self._step_powerups(dt, events)
 
         self._ram_checks(ships, dt, events)
-        self._rock_crashes(ships, events)
+        self._crashes(ships, events)
 
         self.time += dt
         self.tick += 1
@@ -549,7 +581,7 @@ class World:
             up = cap.R[1] * (1.0 if mount[1] >= 0 else -1.0)
             best, best_d = None, spec.turret_range
             for e in self.enemies_of(cap):
-                if e.is_capital:
+                if not e.is_fighter:
                     continue
                 rel = self.arena.delta(tpos, e.pos)
                 d = float(np.linalg.norm(rel))
@@ -566,6 +598,33 @@ class World:
             self.lasers.add(tpos, vel, cap.id, cap.team, spec.turret_range / spec.turret_bolt_speed + 0.05)
             events.append(LaserFired(cap.id, tpos, vel))
             cap.turret_cd[i] = spec.turret_cooldown * float(self.rng.uniform(0.8, 1.2))
+
+    def _gun(self, gun: Ship, dt: float, events: list) -> None:
+        """A ground gun turns to the nearest pilot it can see in range and fires."""
+        spec = self.tuning.guns
+        gun.fire_cooldown -= dt
+        if gun.fire_cooldown > 0:
+            return
+        muzzle = gun.pos + np.array([0.0, spec.radius * 0.4, 0.0])
+        best, best_d = None, spec.range
+        for e in self.enemies_of(gun):
+            if not e.is_fighter or e.invulnerable > 0:
+                continue
+            rel = self.arena.delta(muzzle, e.pos)
+            d = float(np.linalg.norm(rel))
+            if d < best_d and rel[1] > -0.1 * d and self.line_clear(muzzle, e.pos):
+                best, best_d = (e, rel), d
+        if best is None:
+            gun.fire_cooldown = 0.25
+            return
+        e, rel = best
+        aim = lead_point(rel, e.velocity, spec.bolt_speed)
+        aim = aim / max(float(np.linalg.norm(aim)), 1e-9) + self.rng.normal(size=3) * spec.error
+        aim /= float(np.linalg.norm(aim))
+        gun.R = attitude(heading_climb(aim)[0], 0.0)           # swing round to face it
+        self.lasers.add(muzzle, aim * spec.bolt_speed, gun.id, gun.team, spec.range / spec.bolt_speed + 0.05)
+        events.append(LaserFired(gun.id, muzzle.copy(), aim * spec.bolt_speed))
+        gun.fire_cooldown = spec.cooldown * float(self.rng.uniform(0.8, 1.25))
 
     def _ram_capital(self, ship: Ship, cap: Ship, events: list) -> None:
         """A fighter flying into a capital ship's hull."""
@@ -593,18 +652,29 @@ class World:
             if self._ram_cooldowns[key] <= 0:
                 del self._ram_cooldowns[key]
         alive = [s for s in ships if s.alive]
-        for i, a in enumerate(alive):
-            for b in alive[i + 1:]:
-                if a.is_capital or b.is_capital:
-                    if not (a.is_capital and b.is_capital):
-                        fighter, cap = (b, a) if a.is_capital else (a, b)
-                        self._ram_capital(fighter, cap, events)
-                    continue
-                key = (a.id, b.id)
-                if key in self._ram_cooldowns:
-                    continue
-                if spheres_overlap(self.arena, a.pos, a.spec.radius, b.pos, b.spec.radius):
-                    self._ram_cooldowns[key] = RAM_COOLDOWN
-                    mid = self.arena.wrap(a.pos + self.arena.delta(a.pos, b.pos) / 2)
-                    self.damage(a, RAM_DAMAGE, b.id, mid, "ram", events)
-                    self.damage(b, RAM_DAMAGE, a.id, mid, "ram", events)
+        if len(alive) < 2:
+            return
+        # Only pairs whose bounding spheres touch are looked at closely.
+        spec = self.tuning.capital
+        reach = np.array([spec.length / 2 + spec.hull_radius if s.is_capital else s.spec.radius
+                          for s in alive])
+        pos = np.array([s.pos for s in alive])
+        gap = np.linalg.norm(self.arena.delta(pos[:, None, :], pos[None, :, :]), axis=2)
+        close = np.triu(gap <= reach[:, None] + reach[None, :], 1)
+        for i, j in zip(*np.nonzero(close)):
+            a, b = alive[i], alive[j]
+            if not (a.is_fighter or b.is_fighter):
+                continue                             # guns and carriers never meet
+            if a.is_capital or b.is_capital:
+                if not (a.is_capital and b.is_capital):
+                    fighter, cap = (b, a) if a.is_capital else (a, b)
+                    self._ram_capital(fighter, cap, events)
+                continue
+            key = (a.id, b.id)
+            if key in self._ram_cooldowns:
+                continue
+            if spheres_overlap(self.arena, a.pos, a.spec.radius, b.pos, b.spec.radius):
+                self._ram_cooldowns[key] = RAM_COOLDOWN
+                mid = self.arena.wrap(a.pos + self.arena.delta(a.pos, b.pos) / 2)
+                self.damage(a, RAM_DAMAGE, b.id, mid, "ram", events)
+                self.damage(b, RAM_DAMAGE, a.id, mid, "ram", events)

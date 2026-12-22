@@ -26,7 +26,7 @@ import numpy as np
 from ..input.controls import ControlState
 from ..math3d import lerp_rotation
 from ..sim.events import Hit, LaserFired
-from ..sim.asteroids import AsteroidField
+from ..sim.terrain import Terrain
 from ..sim.rules import MatchRules
 from ..sim.tuning import Tuning
 from ..sim.world import DT, World
@@ -136,8 +136,7 @@ class ClientSession:
     def _load_match(self, info: dict) -> None:
         tuning = Tuning.from_overrides(info["tuning"])
         self.world = World(seed=0, rules=MatchRules.from_dict(info["rules"]), tuning=tuning)
-        if info.get("asteroids"):
-            self.world.asteroids = AsteroidField.from_wire(info["asteroids"])
+        self.world.terrain = Terrain.from_wire(info.get("terrain", []))
         self.bot_ids = set()
         self.own_id = 0
         self._apply_roster(info["roster"])

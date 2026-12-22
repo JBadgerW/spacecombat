@@ -1,8 +1,8 @@
 """Heads-up display.
 
 Crosshair, mouse virtual stick, enemy brackets, current target with lead pip
-and off-screen arrow, throttle, shields, score, kill feed, two-disc radar
-(front and rear hemispheres), damage flash, death/respawn messages.
+and off-screen arrow, throttle, shields, score, kill feed, a top-down radar
+and an altimeter, PULL UP warning, damage flash, death/respawn messages.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import math
 import numpy as np
 import pygame
 
+from ..math3d import heading_climb
 from ..sim.aim import lead_point
 from ..sim.events import Hit, Killed, PowerupTaken, Respawned
 from ..sim.powerups import LABELS as POWERUP_LABELS
@@ -68,11 +69,13 @@ class Hud:
                 victim = ships.get(e.victim_id)
                 killer = ships.get(e.killer_id)
                 vn = victim.name if victim else "?"
-                if killer and killer is not victim:
+                if victim is not None and victim.is_gun and not (killer and killer.is_fighter):
+                    pass                                    # not news
+                elif killer and killer is not victim:
                     verb = "rammed" if e.kind == "ram" else "destroyed"
                     self.feed.append([f"{killer.name} {verb} {vn}", 5.0])
-                elif e.kind == "asteroid":
-                    self.feed.append([f"{vn} hit an asteroid", 5.0])
+                elif e.kind == "crash":
+                    self.feed.append([f"{vn} crashed", 5.0])
                 else:
                     self.feed.append([f"{vn} was destroyed", 5.0])
                 del self.feed[:-5]
@@ -125,7 +128,8 @@ class Hud:
             if stick is not None:
                 self._stick(surf, cx, cy, stick)
             self._targets(surf, world, player, camera, poses)
-        self._radar(surf, world, player, camera, poses, *radar)
+        self._radar(surf, world, player, camera, poses, radar[0], radar[2])
+        self._altimeter(surf, world, player, radar[1], radar[2])
         self._gauges(surf, player, w, h, world.tuning.missile.carried)
         self._score(surf, player, w)
 
@@ -145,6 +149,9 @@ class Hud:
 
         if player.alive and player.incoming:
             self._incoming_warning(surf, world, player, w)
+        if player.alive and pull_up(world, player):
+            if (self.clock % 0.4) < 0.25:
+                self.text(surf, "PULL UP", (cx, cy + 90), WARN, big=True, center=True)
 
         if self.damage_flash > 0:
             k = self.damage_flash / 0.35
@@ -363,70 +370,119 @@ class Hud:
         pygame.draw.rect(surf, HUD_DIM, (x, y, 220, 14), 1)
         pygame.draw.rect(surf, col, (x + 3, y + 3, int(214 * frac), 8))
 
-        sx, sy, sz = player.sector.tolist()
-        self.text(surf, f"SECTOR {sx:+d} {sy:+d} {sz:+d}", (w - 20, 20), HUD_DIM, right=True)
+        sx, _, sz = player.sector.tolist()
+        self.text(surf, f"SECTOR {sx:+d} {sz:+d}", (w - 20, 20), HUD_DIM, right=True)
 
     def _score(self, surf, player, w):
         self.text(surf, f"KILLS {player.kills}   DEATHS {player.deaths}", (20, 20), HUD_DIM)
 
-    def _radar(self, surf, world, player, camera, poses, fwd, aft, r):
-        """Two discs: everything in front of you (left), everything behind (right).
-
-        A blip's position in a disc is the direction you'd turn to face it: dead
-        center of the front disc is straight ahead, center of the rear disc is
-        straight behind. Bright blips are within visual range.
-        """
-        (fx, y0), (rx, _) = fwd, aft
-        for x, label in ((fx, "FWD"), (rx, "AFT")):
-            pygame.draw.circle(surf, HUD_DIM, (x, y0), r, 1)
-            pygame.draw.circle(surf, HUD_FAINT, (x, y0), r // 2, 1)
-            pygame.draw.line(surf, HUD_FAINT, (x - r, y0), (x + r, y0))
-            pygame.draw.line(surf, HUD_FAINT, (x, y0 - r), (x, y0 + r))
-            self.text(surf, label, (x, y0 - r - 18), HUD_DIM, center=True)
+    def _radar(self, surf, world, player, camera, poses, center, r):
+        """Top-down radar, heading up: you're at the centre, flying up the
+        scope. The inner ring is half visual range and the rim visual range;
+        anything farther sits dim on the rim, in its direction."""
+        x0, y0 = center
+        pygame.draw.circle(surf, HUD_DIM, (x0, y0), r, 1)
+        pygame.draw.circle(surf, HUD_FAINT, (x0, y0), r // 2, 1)
+        pygame.draw.line(surf, HUD_FAINT, (x0 - r, y0), (x0 + r, y0))
+        pygame.draw.line(surf, HUD_FAINT, (x0, y0 - r), (x0, y0 + r))
+        self.text(surf, "RADAR", (x0, y0 - r - 18), HUD_DIM, center=True)
+        pygame.draw.lines(surf, HUD_GREEN, True, [(x0, y0 - 5), (x0 + 4, y0 + 4), (x0 - 4, y0 + 4)])
         if not player.alive:
             return
         ppos = poses[player.id][0]
+        heading, _ = heading_climb(player.forward)
+        ch, sh = math.cos(heading), math.sin(heading)
+        rng = camera.view_range
+
+        def spot(rel):
+            """Scope position for an offset, and whether it's within range."""
+            right = rel[0] * ch - rel[2] * sh
+            ahead = rel[0] * sh + rel[2] * ch
+            d = math.hypot(right, ahead)
+            k = (r - 4) / rng if d <= rng else (r - 4) / max(d, 1e-6)
+            return int(x0 + right * k), int(y0 - ahead * k), d <= rng
+
         for ship in world.ships.values():
             if ship is player or not ship.alive:
                 continue
-            rel = world.arena.delta(ppos, poses[ship.id][0])
-            dist = float(np.linalg.norm(rel))
-            if dist < 1e-6:
-                continue
-            c = camera.to_camera(rel[None, :])[0] / dist
-            x = fx if c[2] >= 0 else rx
-            bx, by = int(x + c[0] * (r - 3)), int(y0 - c[1] * (r - 3))
+            bx, by, near = spot(world.arena.delta(ppos, poses[ship.id][0]))
             col = PALETTE[ship.color]
             if not world.is_enemy(player, ship):
                 col = scale(col, 0.6)
-            if dist > camera.view_range:
+            if not near:
                 col = scale(col, 0.45)
+            if ship.is_gun and not near:
+                continue                              # guns: only the ones close by
             if ship.is_capital:                       # a bar: the big ship
                 pygame.draw.rect(surf, col, (bx - 5, by - 2, 11, 5))
                 if ship.id == player.target_id:
                     pygame.draw.rect(surf, col, (bx - 8, by - 5, 17, 11), 1)
             elif ship.id == player.target_id:
                 pygame.draw.rect(surf, col, (bx - 3, by - 3, 7, 7), 1)
+            elif ship.is_gun:
+                pygame.draw.rect(surf, scale(col, 0.8), (bx - 1, by - 1, 3, 3))
             else:
                 pygame.draw.circle(surf, col, (bx, by), 2)
-        for pu in world.powerups:                     # power-ups in view: a small cross
-            rel = world.arena.delta(ppos, pu.pos)
-            dist = float(np.linalg.norm(rel))
-            if dist < 1e-6 or dist > camera.view_range:
+        for pu in world.powerups:                     # power-ups in range: a small cross
+            bx, by, near = spot(world.arena.delta(ppos, pu.pos))
+            if not near:
                 continue
-            c = camera.to_camera(rel[None, :])[0] / dist
-            x = fx if c[2] >= 0 else rx
-            bx, by = int(x + c[0] * (r - 3)), int(y0 - c[1] * (r - 3))
             col = scale(POWERUP_COLORS[pu.kind], 0.8)
             pygame.draw.line(surf, col, (bx - 2, by), (bx + 2, by))
             pygame.draw.line(surf, col, (bx, by - 2), (bx, by + 2))
         for m in world.missiles:
-            rel = world.arena.delta(ppos, m.pos)
-            dist = float(np.linalg.norm(rel))
-            if dist < 1e-6 or dist > camera.view_range:
+            bx, by, near = spot(world.arena.delta(ppos, m.pos))
+            if not near:
                 continue
-            c = camera.to_camera(rel[None, :])[0] / dist
-            x = fx if c[2] >= 0 else rx
             col = DANGER if m.target_id == player.id else (230, 230, 230)
-            pygame.draw.line(surf, col, (int(x + c[0] * (r - 3)) - 1, int(y0 - c[1] * (r - 3))),
-                             (int(x + c[0] * (r - 3)) + 1, int(y0 - c[1] * (r - 3))))
+            pygame.draw.line(surf, col, (bx - 1, by), (bx + 1, by))
+
+    def _altimeter(self, surf, world, player, center, r):
+        """Your height between the ground (bottom) and the ceiling (top), with
+        the band where climbing is limited shaded, and your target's height."""
+        x0, y0 = center
+        pygame.draw.circle(surf, HUD_DIM, (x0, y0), r, 1)
+        self.text(surf, "ALT", (x0, y0 - r - 18), HUD_DIM, center=True)
+        arena = world.arena
+        top, bot = y0 - int(r * 0.75), y0 + int(r * 0.75)
+        span = bot - top
+
+        def y_of(alt):
+            return int(bot - span * max(0.0, min(1.0, alt / arena.ceiling)))
+
+        band = y_of(arena.ceiling - arena.band)
+        pygame.draw.rect(surf, HUD_FAINT, (x0 - 8, top, 16, band - top))
+        pygame.draw.line(surf, HUD_DIM, (x0, top), (x0, bot))
+        pygame.draw.line(surf, HUD_DIM, (x0 - 14, bot), (x0 + 14, bot))          # the ground
+        pygame.draw.line(surf, HUD_DIM, (x0 - 10, top), (x0 + 10, top))          # the ceiling
+        target = world.ships.get(player.target_id)
+        if target is not None and target.alive:
+            ty = y_of(float(target.pos[1]))
+            pygame.draw.line(surf, PALETTE[target.color], (x0 + 3, ty), (x0 + 12, ty))
+        if not player.alive:
+            return
+        alt = float(player.pos[1])
+        py = y_of(alt)
+        col = WARN if pull_up(world, player) else HUD_GREEN
+        pygame.draw.polygon(surf, col, [(x0 - 3, py), (x0 - 12, py - 5), (x0 - 12, py + 5)])
+        self.text(surf, f"{alt:3.0f}", (x0 - 16, py - 8), col, right=True)
+
+
+_pull_up_memo: list = [None, False]
+
+
+def pull_up(world, ship, seconds: float = 1.4) -> bool:
+    """True if the ship will hit the ground or a structure within `seconds`
+    flying as it is. (Worked out once per tick: the HUD and sound both ask.)"""
+    key = (id(world), world.tick, ship.id, seconds)
+    if _pull_up_memo[0] == key:
+        return _pull_up_memo[1]
+    move = ship.velocity * seconds
+    if ship.pos[1] + move[1] < world.tuning.terrain.clearance:
+        warn = True
+    else:
+        hit, _, _ = world.terrain.segment_hits(world.arena, ship.pos[None, :], move[None, :],
+                                               margin=ship.spec.radius * 0.6, ground=False)
+        warn = bool(hit[0])
+    _pull_up_memo[:] = [key, warn]
+    return warn

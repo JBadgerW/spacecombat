@@ -1,36 +1,53 @@
-"""The wrap-around arena: a cube whose opposite faces are joined (a 3-torus).
+"""The arena: the surface of the enemy base, which wraps around at its edges.
 
-Leaving through one face brings you back in through the opposite face, like the
-screen wrap in classic 2D arcade games. Positions always live in [0, size)^3.
+The ground is the plane y = 0 and y is altitude. East-west (x) and
+north-south (z) wrap like the screen in classic 2D arcade games: fly off one
+edge and you come back in over the opposite one. Altitude does not wrap: the
+ground is below you and a ceiling is above (see `ceiling` and `band`: in the
+band just under the ceiling a ship can climb less and less steeply, and at
+the ceiling it levels off).
 
-Every comparison between two positions MUST go through `delta`, which returns
-the shortest offset between them across the wrap (the "minimum-image" rule).
+Horizontal positions always live in [0, size). Every comparison between two
+positions MUST go through `delta`, which returns the shortest offset between
+them across the wrap (the "minimum-image" rule).
 """
 from __future__ import annotations
 
 import numpy as np
 
+WRAP = np.array([True, False, True])      # which axes wrap: x and z, not altitude
+
 
 class Arena:
-    def __init__(self, size: float = 6000.0):
+    def __init__(self, size: float = 4000.0, ceiling: float = 650.0, band: float = 220.0):
         self.size = float(size)
         self.half = self.size / 2.0
+        self.ceiling = float(ceiling)
+        self.band = float(band)
 
     def wrap(self, p: np.ndarray) -> np.ndarray:
         w = np.mod(p, self.size)
         # np.mod can return exactly `size` for tiny negative inputs; fold it to 0.
-        return np.where(w >= self.size, 0.0, w)
+        w = np.where(w >= self.size, 0.0, w)
+        return np.where(WRAP, w, p)
 
     def crossings(self, p: np.ndarray) -> np.ndarray:
-        """How many faces (per axis, signed) an unwrapped position has crossed."""
-        return np.floor_divide(p, self.size).astype(int)
+        """How many edges (per axis, signed) an unwrapped position has crossed."""
+        return (np.floor_divide(p, self.size) * WRAP).astype(int)
 
     def delta(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
-        """Shortest vector from a to b across the wrap. Works on (3,) or (N,3)."""
-        return np.mod(b - a + self.half, self.size) - self.half
+        """Shortest vector from a to b across the wrap. Works on any broadcastable (...,3)."""
+        d = b - a
+        return np.where(WRAP, np.mod(d + self.half, self.size) - self.half, d)
 
     def distance(self, a: np.ndarray, b: np.ndarray) -> float | np.ndarray:
         return np.linalg.norm(self.delta(a, b), axis=-1)
 
-    def random_point(self, rng: np.random.Generator) -> np.ndarray:
-        return rng.uniform(0.0, self.size, size=3)
+    def random_point(self, rng: np.random.Generator, low: float | None = None,
+                     high: float | None = None) -> np.ndarray:
+        """A random point over the base, at an altitude between low and high
+        (by default, the middle of the flying height)."""
+        lo = 0.3 * self.ceiling if low is None else low
+        hi = 0.65 * self.ceiling if high is None else high
+        x, z = rng.uniform(0.0, self.size, size=2)
+        return np.array([x, rng.uniform(lo, hi), z])

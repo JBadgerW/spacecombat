@@ -20,7 +20,7 @@ class Hit:
     attacker_id: int        # 0 = nobody (e.g. world hazard)
     damage: float
     pos: np.ndarray
-    kind: str = "laser"     # "laser", "ram", later "missile"
+    kind: str = "laser"     # "laser", "missile", "ram" or "crash"
 
 
 @dataclass
@@ -54,7 +54,7 @@ class PowerupTaken:
 
 @dataclass
 class Impact:
-    """A laser bolt stopped on an asteroid (sparks, no damage)."""
+    """A laser bolt stopped on the ground or a structure (sparks, no damage)."""
     pos: np.ndarray
 
 

@@ -127,7 +127,8 @@ def _capital() -> Model:
         n = add((x - 7, 7, -263), (x + 7, 7, -263), (x + 7, -7, -263), (x - 7, -7, -263))
         loop(n)
     # Turrets: a small pyramid with a barrel pointing forward.
-    for (x, y, z) in ((0, 32, 110), (0, 42, -190), (0, -32, 110), (0, -42, -190)):
+    from ..sim.capital import CapitalSpec
+    for (x, y, z) in CapitalSpec().turrets:
         sgn = 1 if y > 0 else -1
         t = add((x - 9, y - sgn * 4, z - 9), (x + 9, y - sgn * 4, z - 9), (x + 9, y - sgn * 4, z + 9),
                 (x - 9, y - sgn * 4, z + 9), (x, y + sgn * 6, z), (x, y + sgn * 6, z + 24))
@@ -163,51 +164,37 @@ POWERUP_MODELS = {
 POWERUP_COLORS = {"shield": (100, 220, 255), "rapid": (255, 220, 70), "missiles": (255, 150, 60)}
 
 
-def _icosahedron():
-    t = (1 + 5 ** 0.5) / 2
-    v = np.array([(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t),
-                  (0, -1, -t), (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)], float)
-    v /= np.linalg.norm(v, axis=1, keepdims=True)
-    d = np.linalg.norm(v[:, None] - v[None, :], axis=2)
-    edges = [(i, j) for i in range(12) for j in range(i + 1, 12) if d[i, j] < 1.1]
-    return v, edges
+# ---- the base -------------------------------------------------------------
+STRUCTURE_COLOR = (70, 190, 220)
 
 
-def _subdivide(v, edges):
-    """Split every edge at its midpoint and rebuild the triangle edges."""
-    v = list(map(tuple, v))
-    mid = {}
-    for i, j in edges:
-        m = (np.array(v[i]) + np.array(v[j])) / 2
-        mid[(i, j)] = mid[(j, i)] = len(v)
-        v.append(tuple(m / np.linalg.norm(m)))
-    adj = {i: set() for i in range(len(v))}
-    for i, j in edges:
-        adj[i].add(j)
-        adj[j].add(i)
-    out = set()
-    for i, j in edges:
-        out.add((min(i, mid[(i, j)]), max(i, mid[(i, j)])))
-        out.add((min(j, mid[(i, j)]), max(j, mid[(i, j)])))
-        for k in adj[i] & adj[j]:                       # triangle i, j, k
-            a, b = mid[(i, j)], mid[(j, k)] if (j, k) in mid else mid[(k, j)]
-            c = mid[(i, k)]
-            out.update({(min(a, b), max(a, b)), (min(b, c), max(b, c)), (min(a, c), max(a, c))})
-    return np.array(v), sorted(out)
+def structure_model(half, kind: int) -> Model:
+    """A structure: a box standing on its base (local y = 0 is the ground).
+    Towers get a band near the top; bunkers a cross on the roof."""
+    hx, hy, hz = (float(v) for v in half)
+    h = 2 * hy
+    verts = [(x, y, z) for y in (0.0, h) for x, z in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))]
+    edges = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4),
+             (0, 4), (1, 5), (2, 6), (3, 7)]
+    if kind == 0:
+        y = h - min(30.0, h * 0.15)
+        verts += [(-hx, y, -hz), (hx, y, -hz), (hx, y, hz), (-hx, y, hz)]
+        edges += [(8, 9), (9, 10), (10, 11), (11, 8)]
+    else:
+        edges += [(4, 6), (5, 7)]
+    return Model.build("structure", verts, edges)
 
 
-_ROCK_BASE = {0: _icosahedron()}
-_ROCK_BASE[1] = _subdivide(*_ROCK_BASE[0])
+def _gun() -> Model:
+    """A ground gun: a squat base, a domed turret and a barrel pointing forward.
+    The ship's position is the centre of the turret, 13 above its footing."""
+    b, base_y = 17.0, -13.0
+    verts = [(x, base_y, z) for x, z in ((-b, -b), (b, -b), (b, b), (-b, b))]
+    verts += [(x, -4.0, z) for x, z in ((-12, -12), (12, -12), (12, 12), (-12, 12))]
+    verts += [(0.0, 9.0, 0.0), (0.0, 4.0, 4.0), (0.0, 7.0, 30.0)]
+    edges = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4),
+             (0, 4), (1, 5), (2, 6), (3, 7), (4, 8), (5, 8), (6, 8), (7, 8), (9, 10)]
+    return Model.build("gun", verts, edges)
 
-ROCK_COLOR = (170, 150, 120)
 
-
-def rock_model(seed: int, radius: float) -> Model:
-    """A lumpy rock: a sphere-ish wireframe with its points pushed in and out.
-    Big rocks get more detail."""
-    rng = np.random.default_rng(int(seed))
-    v, edges = _ROCK_BASE[1 if radius > 90 else 0]
-    bumps = rng.uniform(0.72, 1.12, size=len(v))
-    squash = rng.uniform(0.8, 1.15, size=3)
-    verts = v * bumps[:, None] * squash[None, :] * radius
-    return Model.build(f"rock{seed}", verts, edges)
+GUN = _gun()

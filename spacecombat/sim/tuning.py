@@ -7,6 +7,7 @@ Change any of it in settings.json under "tuning", for example:
 
     "tuning": {
         "arena_size": 5000,
+        "ceiling": 800,
         "ship": {"max_speed": 500},
         "laser": {"hit_radius": 35}
     }
@@ -18,15 +19,18 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass, field
 
-from .asteroids import AsteroidSpec
 from .capital import CapitalSpec
 from .powerups import PowerupSpec
 from .ship import ShipSpec
+from .terrain import GunSpec, TerrainSpec
 from .weapons import LaserSpec, MissileSpec
 
 # Aim assist: bolts fired this close (radians) to an enemy's lead point are
 # steered onto it. A per-player preference, not part of the shared rules.
 AIM_ASSIST = {"off": 0.0, "low": 0.045, "high": 0.09}
+
+
+SPECS = ("ship", "laser", "missile", "capital", "powerup", "terrain", "guns")
 
 
 def _tupleize(v):
@@ -36,14 +40,17 @@ def _tupleize(v):
 
 @dataclass(frozen=True)
 class Tuning:
-    arena_size: float = 4000.0
-    view_range_fraction: float = 0.45      # how far you can see, as a fraction of the cube
+    arena_size: float = 4000.0             # the base is this wide, both ways (then it wraps)
+    ceiling: float = 650.0                 # highest altitude; ships level off here ...
+    ceiling_band: float = 220.0            # ... and climb less steeply this far below it
+    view_range_fraction: float = 0.45      # how far you can see, as a fraction of the width
     ship: ShipSpec = field(default_factory=ShipSpec)
     laser: LaserSpec = field(default_factory=LaserSpec)
     missile: MissileSpec = field(default_factory=MissileSpec)
     capital: CapitalSpec = field(default_factory=CapitalSpec)
     powerup: PowerupSpec = field(default_factory=PowerupSpec)
-    asteroid: AsteroidSpec = field(default_factory=AsteroidSpec)
+    terrain: TerrainSpec = field(default_factory=TerrainSpec)
+    guns: GunSpec = field(default_factory=GunSpec)
 
     @property
     def view_range(self) -> float:
@@ -57,7 +64,7 @@ class Tuning:
             return base
         changes = {}
         for key, value in over.items():
-            if key in ("ship", "laser", "missile", "capital", "powerup", "asteroid") and isinstance(value, dict):
+            if key in SPECS and isinstance(value, dict):
                 spec = getattr(base, key)
                 known = {f.name for f in dataclasses.fields(spec)}
                 bad = set(value) - known
@@ -65,11 +72,15 @@ class Tuning:
                     print(f"warning: unknown tuning.{key} settings ignored: {sorted(bad)}")
                 fixed = {k: _tupleize(v) for k, v in value.items() if k in known}
                 changes[key] = dataclasses.replace(spec, **fixed)
-            elif key in ("arena_size", "view_range_fraction"):
+            elif key in ("arena_size", "ceiling", "ceiling_band", "view_range_fraction"):
                 changes[key] = float(value)
             else:
                 print(f"warning: unknown tuning setting ignored: {key}")
         return dataclasses.replace(base, **changes)
+
+    def make_arena(self):
+        from .arena import Arena
+        return Arena(self.arena_size, self.ceiling, self.ceiling_band)
 
     def to_dict(self) -> dict:
         return dataclasses.asdict(self)

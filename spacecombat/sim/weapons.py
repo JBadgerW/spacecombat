@@ -50,16 +50,16 @@ class LaserBank:
         self.life, self.owner, self.team = self.life[mask], self.owner[mask], self.team[mask]
 
     def step(self, dt: float, arena: Arena, ships, hit_radius: float = LASER.hit_radius,
-             spheres=None, blockers=None, blocked: list | None = None) -> list[tuple[int, object, np.ndarray]]:
+             spheres=None, blocker=None, blocked: list | None = None) -> list[tuple[int, object, np.ndarray]]:
         """Move every bolt; return hits as (owner_id, ship, hit_position).
 
         Bolts never hit their owner, and never hit teammates (team != 0).
         Each bolt hits at most one ship: the first one along its path.
         `spheres(ship)` gives a ship's hit volume as (centres (k,3), radius);
         by default it's one sphere of `hit_radius` at the ship's position.
-        `blockers` = (centres (M,3), radii (M,)) are obstacles (asteroids): a
-        bolt that reaches one first stops there, and its position is added to
-        `blocked`.
+        `blocker(starts, moves)` -> (hit (n,), t (n,)) finds obstacles (the
+        ground, structures): a bolt that reaches one before any ship stops
+        there, and its position is added to `blocked`.
         """
         n = len(self)
         if n == 0:
@@ -68,8 +68,16 @@ class LaserBank:
         best_t = np.full(n, np.inf)
         best_ship = np.full(n, -1)
         ship_list = [s for s in ships if s.alive]
+        if ship_list:
+            # Ships no bolt can reach this tick are skipped (most of them, usually).
+            reach = float(np.sqrt(np.einsum("ij,ij->i", moves, moves).max()))
+            gap = np.linalg.norm(arena.delta(self.pos[:, None, :],
+                                             np.array([s.pos for s in ship_list])[None, :, :]), axis=2)
+            nearest = gap.min(axis=0)
         for i, s in enumerate(ship_list):
             centers, radius = spheres(s) if spheres else (s.pos[None, :], hit_radius)
+            if len(centers) == 1 and nearest[i] > reach + radius:
+                continue
             if len(centers) == 1:
                 hit, t = segments_hit_sphere(arena, self.pos, moves, centers[0], radius)
             else:
@@ -93,9 +101,8 @@ class LaserBank:
             best_ship[better] = i
 
         stopped = np.zeros(n, dtype=bool)
-        if blockers is not None and len(blockers[0]):
-            from .asteroids import segments_vs_spheres
-            rock_hit, rock_t, _ = segments_vs_spheres(arena, self.pos, moves, blockers[0], blockers[1])
+        if blocker is not None:
+            rock_hit, rock_t = blocker(self.pos, moves)
             stopped = rock_hit & (rock_t < best_t)
             best_ship[stopped] = -1
             if blocked is not None:
@@ -127,8 +134,8 @@ class MissileSpec:
     launch_boost: float = 130.0   # starts at the ship's speed plus this ...
     accel: float = 1200.0         # ... and accelerates (units/s^2) ...
     max_speed: float = 550.0      # ... up to this: faster than any ship, but
-    turn_rate: float = 0.85       # it turns slowly. A target at full throttle
-                                  # that breaks hard while the missile is still
+    turn_rate: float = 0.6        # it turns slowly. A target at full throttle
+                                  # that turns hard while the missile is still
                                   # far off usually escapes; a slow or late one
                                   # doesn't.
     life: float = 5.8             # seconds of fuel

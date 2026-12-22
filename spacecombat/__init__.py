@@ -1,1 +1,1 @@
-"""Space Combat: arcade 3D wireframe dogfight."""
+"""Space Combat: arcade wireframe combat low over an enemy base."""

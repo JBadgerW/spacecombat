@@ -1,7 +1,12 @@
 # Space Combat
 
-Arcade 3D wireframe space dogfight in a wrap-around arena: fly out one face
-of the cube and you come back in through the opposite face.
+Arcade wireframe combat low over the surface of an enemy base. Fly between
+its towers and bunkers, shoot down the other pilots (bots or LAN players) and
+knock out the base's ground guns. You can't climb out of it: there's a
+ceiling, and at the top your ship always noses over into level flight. Hit
+the ground or a structure and it costs you shields; hit them often enough and
+you're destroyed. The base wraps around at its edges: fly off one side and
+you come back in over the opposite side.
 
 ## Run
 
@@ -20,9 +25,8 @@ combine. Change anything in the game (Esc -> Controls); changes are saved to
 
 | Action | Keyboard | Mouse | Gamepad | Flight stick |
 |---|---|---|---|---|
-| Pitch (W / stick forward = nose down) | W / S, Up / Down | move forward/back | left stick Y | Y axis |
-| Yaw | A / D, Left / Right | move left/right | left stick X | twist (axis 3) |
-| Roll | Q / E | (or set left/right to roll) | right stick X | X axis |
+| Climb / dive (W / stick forward = dive) | W / S, Up / Down | move forward/back | left stick Y | Y axis |
+| Turn | A / D, Left / Right, Q / E | move left/right | left stick X, right stick X | X axis, twist |
 | Throttle | Shift / Ctrl, = / - | wheel | right stick Y | throttle lever (axis 2) |
 | Fire lasers | Space | left button | right trigger, A | button 0 |
 | Fire missile | F | right button | left trigger, B | button 1 |
@@ -32,9 +36,36 @@ combine. Change anything in the game (Esc -> Controls); changes are saved to
 Also: F1 (hold) scoreboard, V cockpit / chase view, P pauses without a menu,
 F3 debug overlay, F11 fullscreen.
 
+Flight is arcade-simple: left/right turns (the ship banks by itself; the
+yaw and roll controls both turn), and forward/back sets how steeply you dive
+or climb, up to about 34 degrees. Let go and the ship levels off. You can't
+roll over or loop.
+
 The mouse moves a virtual stick (the faint ring on the HUD) that eases back
 to center; set Recenter to OFF to make it stay where you leave it. A flight
 stick's throttle lever is ignored until you first move it.
+
+## The base
+
+- **Altitude:** from the ground up to a ceiling at 650. Over the top 220 you
+  can climb less and less steeply, and at the ceiling you level off. The
+  **ALT** scope (the right-hand dial on the panel) shows your height, the
+  ceiling band (shaded) and your target's height.
+- **Structures:** about 50 indestructible towers (up to 330 tall) and low
+  bunkers. Lasers and missiles stop on them and on the ground, and they block
+  missile locks and the guns' line of sight. Use them for cover.
+- **Crashing:** touching the ground or a structure bounces you off it and
+  costs 15 shields for a scrape, up to 60 head on. **PULL UP** flashes, with
+  a warning beep, when you'll hit something within about 1.4 seconds.
+- **Ground guns:** 10 orange turrets, some on bunker roofs and some on the
+  open ground. Each shoots at any pilot it can see within 1,100 (6 damage a
+  hit, about one shot every 1.7 seconds, not very accurately). Four laser hits
+  or one missile destroys a gun, and **it counts as a kill**. It's rebuilt 30
+  seconds later. Guns shoot at every pilot, in team games too.
+- **Radar:** top down, heading up: you're the triangle in the centre, flying
+  up the scope. The rim is visual range (1,800); anything farther sits dim on
+  the rim in its direction. Guns show as small orange squares when they're in
+  range.
 
 ## Combat
 
@@ -51,11 +82,8 @@ stick's throttle lever is ignored until you first move it.
   diamond **lead pip** (aim there to hit a moving ship), an edge arrow when
   off screen, and an info box. Next target picks the enemies nearest your
   crosshair in turn.
-- Radar: the **FWD** disc shows everything in front of you and the **AFT**
-  disc everything behind. A blip's position is the way to turn; dim blips
-  are beyond visual range. It sees the whole arena.
 - Cockpit view has an instrument panel across the bottom quarter of the
-  screen. The radar scopes are set into its centre hood, and warning lights
+  screen. The radar and altimeter are set into its centre hood, and warning lights
   on the left console show **LOCK** (missile lock), **MSL** (missile
   incoming, flashing), **SHLD** (shields under 25%) and **SPWN** (spawn
   shield). Chase view (V) has no panel; the radar floats at the bottom.
@@ -73,33 +101,36 @@ remembered. Difficulty:
 | Normal | 0.25 s | ~3.5 deg | |
 | Ace | 0.06 s | ~0.7 deg | never lets go of the trigger, jinks when hit |
 
-Bots fly with the same controls and rules as you: they bank and pull onto
+Bots fly with the same controls and rules as you: they turn and climb onto
 the lead point, slow down to turn tighter, avoid collisions, jink when shot
-at from behind, and break off ("extend") from circling stalemates.
+at from behind, and break off ("extend") from circling stalemates. They
+won't dive lower than they can pull out of, and they climb over or turn away
+from structures in their path. They go after ground guns too, but mostly
+prefer pilots.
 
-## Capital ships (team option)
+## Team bases (team option)
 
-Turn on **Capital Ships** in a team match (Single Player or Host LAN Game).
-Each team gets a carrier: a 520-unit wireframe warship that cruises slowly
-in a straight line, half an arena away from the other one.
+Turn on **Team Bases** in a team match (Single Player or Host LAN Game).
+Each team gets a carrier landed on the base: a 520-unit wireframe warship,
+half the base away from the other one.
 
 - **Destroy the enemy carrier to win**, whatever the score. The score limit
   still applies too, so set it to NONE for a pure carrier battle.
 - Its hull has 2,500 points and is armoured: a laser bolt does only 3 damage,
   a missile its full 45. Missiles are your anti-ship weapon.
-- Four turrets (two above, two below) shoot at enemy fighters within about
-  1,100 units. Turret kills don't count toward the score.
+- Three turrets along its back shoot at enemy fighters within about 1,100
+  units. Turret kills don't count toward the score.
 - You launch, and respawn, alongside your own carrier.
 - Flying into a carrier's hull destroys your fighter.
-- About a third of the bots are raiders that go after the enemy carrier; the
-  rest mostly dogfight.
+- About a third of the bots are raiders that go after the enemy carrier (and
+  ground guns); the rest mostly dogfight.
 - Top left: both carriers' hull gauges. You're warned when yours is under
   attack. On the radar a carrier is a bar.
 
 ## Power-ups (match option)
 
 Turn on **Power-ups** in match setup (any mode). Eight spinning wireframe
-pickups float around the arena; fly through one to take it:
+pickups float over the base; fly through one to take it:
 
 - **Cyan diamond, shields:** recharged to full at once.
 - **Yellow cube, rapid fire:** twice the fire rate for 10 seconds (the
@@ -110,24 +141,6 @@ A taken power-up reappears somewhere else 12 seconds later, as a random kind.
 They show on the radar as small crosses when within visual range. Bots grab
 them when they need one, or when one is close and no fight is.
 
-## Asteroids (match option)
-
-Turn on **Asteroids** in match setup (any mode) for a field of about 30
-tumbling, slowly drifting rocks.
-
-- They're indestructible cover: lasers and missiles stop on them, they break
-  missile locks, and bots (and carrier turrets) can't see or shoot through
-  them. Duck behind one to shake a missile.
-- Flying into one bounces you off it and costs 35 shields.
-- In a Capital Ships match the rocks keep clear of the carriers' lanes.
-
-## Reference grid (match option)
-
-Turn on **Reference Grid** in match setup for a faint blue 3D lattice of
-lines through space, 500 units apart. It wraps seamlessly at the arena's
-faces and fades out about 1,300 units away. It changes nothing in play; it
-just shows your speed, heading and roll when there's nothing else nearby.
-
 ## Missiles
 
 - You carry 4 (restocked when you respawn). Keep your target within about
@@ -136,21 +149,23 @@ just shows your speed, heading and roll when there's nothing else nearby.
 - Missiles fly faster than any ship (550 vs 380) but turn slowly, run 5.8
   seconds and do 45 damage (two hits don't quite kill a fresh ship).
 - **Dodging:** when you hear the alarm and see MISSILE, go to full throttle
-  and break hard (pull up) while it is still far off. In testing, breaking
-  at 700 units escapes about 80% of the time; at 150 units, about 40%;
-  a slow ship that does nothing is always hit. Incoming missiles show red on
-  the radar.
+  and turn hard while it is still far off. In testing, breaking at 700 units
+  escapes about 75% of the time; a slow ship that does nothing is always
+  hit. Better still, put a tower between you and it: missiles stop on
+  structures. Incoming missiles show red on the radar.
 - Bots launch when they hold a lock, and dodge too: aces break early, easy
   bots late.
 
 ## The pace of the game
 
 One set of rules for everyone (you, the bots, and every machine in a LAN
-game: the host's rules are sent to everyone who joins). The arena is a 4,000-unit cube and you can see 1,800 units. Ships
-fly at 85-380. Every number lives in `spacecombat/sim/tuning.py`, and you
-can override any of them in `settings.json`:
+game: the host's rules are sent to everyone who joins). The base is 4,000
+units across both ways, the ceiling is at 650 and you can see 1,800 units.
+Ships fly at 85-380 and turn at up to 1.2 radians a second. Every number
+lives in `spacecombat/sim/tuning.py` (the structures and guns are under
+`terrain` and `guns`), and you can override any of them in `settings.json`:
 
-    "tuning": {"arena_size": 5000, "ship": {"max_speed": 500}, "laser": {"hit_radius": 35}}
+    "tuning": {"ceiling": 800, "ship": {"max_speed": 500}, "guns": {"count": 5}}
 
 ## LAN games
 
@@ -188,6 +203,10 @@ Options (title screen or the in-game menu) changes things right away:
 
 ## Status
 
-Phases 1-7 (engine, input + Controls menu, combat, single player,
-missiles, LAN, polish) and Phase 8, optional match features: capital ships,
-power-ups, asteroids and a reference grid. All eight phases are done.
+Phases 1-8 built an open-space dogfight in a 3D wrap-around cube (engine,
+input + Controls menu, combat, single player, missiles, LAN, polish, match
+options). That proved too hard to fight in, so the game was reworked into
+low-level combat over an enemy base: arcade flight with a ceiling, terrain
+and crashing, ground guns, a top-down radar and altimeter. The asteroid and
+3D reference-grid options were retired; capital ships became landed team
+bases.

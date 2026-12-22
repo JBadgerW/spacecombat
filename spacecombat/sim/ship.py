@@ -1,9 +1,20 @@
 """Ships and the arcade flight model.
 
-Arcade flight: the ship always moves the way its nose points. Throttle sets the
-speed between a minimum cruise speed and a maximum. Turn rates are capped, and
-the actual turn rate eases toward the commanded rate so keyboard input feels
-smooth instead of twitchy.
+Arcade flight, low over the enemy base: the ship always moves the way its nose
+points, and it can't loop, roll or fly upside down.
+
+  * Stick left/right turns. The ship banks into the turn by itself.
+    (Yaw and roll inputs both turn, so any device's left/right works.)
+  * Stick forward/back sets the climb angle, up to `max_climb` either way.
+    Let go and the ship levels off.
+  * Near the ceiling the steepest allowed climb shrinks to nothing (see
+    Arena.band), so at the ceiling the ship always noses over into level flight.
+  * Throttle sets the speed between a minimum cruise speed and a maximum.
+
+Turn and climb rates ease toward what the stick asks for, so keyboard input
+feels smooth instead of twitchy. The state is just pos, R, ang_vel and
+throttle (heading and climb are read back out of R), so LAN prediction can
+replay it exactly.
 """
 from __future__ import annotations
 
@@ -12,7 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..input.controls import ControlState
-from ..math3d import IDENTITY, rotate_local
+from ..math3d import IDENTITY, attitude, heading_climb
 from .arena import Arena
 
 
@@ -20,9 +31,10 @@ from .arena import Arena
 class ShipSpec:
     min_speed: float = 85.0        # units / second
     max_speed: float = 380.0
-    pitch_rate: float = 1.45       # radians / second at full stick
-    yaw_rate: float = 1.0
-    roll_rate: float = 2.4
+    yaw_rate: float = 1.2          # turn rate (radians / second) at full stick
+    pitch_rate: float = 1.1        # fastest change of climb angle (radians / second)
+    max_climb: float = 0.6         # steepest climb or dive (radians, ~34 deg)
+    max_bank: float = 1.0          # bank angle (radians) in the tightest turn: just for looks
     turn_response: float = 7.0     # how quickly turn rate follows the stick (1/s)
     throttle_rate: float = 0.7     # throttle fraction per second at full input
     radius: float = 20.0           # body radius (ramming, missile fuse)
@@ -44,7 +56,7 @@ class Ship:
     ang_vel: np.ndarray = field(default_factory=lambda: np.zeros(3))  # pitch, yaw, roll rates
     sector: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=int))
     aim_assist: float = 0.0        # radians; the pilot's preference (bots use 0)
-    kind: str = "fighter"          # "fighter" or "capital" (see capital.py)
+    kind: str = "fighter"          # "fighter", "capital" (capital.py) or "gun" (terrain.py)
 
     # Combat state
     alive: bool = True
@@ -83,6 +95,14 @@ class Ship:
         return self.kind == "capital"
 
     @property
+    def is_fighter(self) -> bool:
+        return self.kind == "fighter"
+
+    @property
+    def is_gun(self) -> bool:
+        return self.kind == "gun"
+
+    @property
     def speed(self) -> float:
         s = self.spec
         return s.min_speed + self.throttle * (s.max_speed - s.min_speed)
@@ -108,11 +128,27 @@ class Ship:
             self.throttle += ctl.throttle * s.throttle_rate * dt
         self.throttle = float(np.clip(self.throttle, 0.0, 1.0))
 
-        target = np.array([ctl.pitch * s.pitch_rate, ctl.yaw * s.yaw_rate, ctl.roll * s.roll_rate])
-        self.ang_vel += (target - self.ang_vel) * min(1.0, s.turn_response * dt)
-        p, y, r = self.ang_vel * dt
-        self.R = rotate_local(self.R, p, y, r)
+        heading, climb = heading_climb(self.R[2])
+        k = min(1.0, s.turn_response * dt)
+
+        # Turn: left/right on any axis.
+        turn = max(-1.0, min(1.0, ctl.yaw + ctl.roll))
+        self.ang_vel[1] += (turn * s.yaw_rate - self.ang_vel[1]) * k
+        heading += self.ang_vel[1] * dt
+
+        # Climb: the stick sets the climb angle; the ceiling caps it.
+        room = (arena.ceiling - self.pos[1]) / max(arena.band, 1e-6)
+        limit = s.max_climb * max(0.0, min(1.0, room))
+        want = min(max(-1.0, min(1.0, ctl.pitch)) * s.max_climb, limit)
+        rate = max(-s.pitch_rate, min(s.pitch_rate, (want - climb) * 4.0))
+        self.ang_vel[0] += (rate - self.ang_vel[0]) * k
+        climb = max(-s.max_climb, min(s.max_climb, climb + self.ang_vel[0] * dt))
+
+        bank = self.ang_vel[1] / s.yaw_rate * s.max_bank if s.yaw_rate else 0.0
+        self.ang_vel[2] = 0.0
+        self.R = attitude(heading, climb, bank)
 
         new_pos = self.pos + self.R[2] * self.speed * dt
+        new_pos[1] = min(new_pos[1], arena.ceiling)
         self.sector += arena.crossings(new_pos)
         self.pos = arena.wrap(new_pos)

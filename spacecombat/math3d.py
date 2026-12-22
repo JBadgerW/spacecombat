@@ -27,7 +27,8 @@ def orthonormalize(R: np.ndarray) -> np.ndarray:
     f = normalize(R[2])
     u = R[1] - np.dot(R[1], f) * f
     u = normalize(u)
-    r = np.cross(u, f)
+    (u0, u1, u2), (f0, f1, f2) = u.tolist(), f.tolist()
+    r = (u1 * f2 - u2 * f1, u2 * f0 - u0 * f2, u0 * f1 - u1 * f0)   # cross(u, f), without np.cross's overhead
     return np.array([r, u, f])
 
 
@@ -70,3 +71,38 @@ def random_rotation(rng: np.random.Generator) -> np.ndarray:
 def lerp_rotation(a: np.ndarray, b: np.ndarray, t: float) -> np.ndarray:
     """Cheap blend between two nearby orientations (good for frame interpolation)."""
     return orthonormalize(a + (b - a) * t)
+
+
+# ---- arcade flight: an orientation from heading, climb and bank ------------
+def attitude(heading: float, climb: float, bank: float = 0.0) -> np.ndarray:
+    """Orientation for a ship flying on compass `heading` (radians, 0 = +z,
+    increasing to the right, toward +x), with its nose `climb` radians above
+    the horizon and banked `bank` radians (> 0: right wing down)."""
+    ch, sh = math.cos(heading), math.sin(heading)
+    cp, sp = math.cos(climb), math.sin(climb)
+    f = (sh * cp, sp, ch * cp)
+    r = (ch, 0.0, -sh)                             # level right wing
+    u = (-sp * sh, cp, -sp * ch)                   # wings-level up: cross(f, r)
+    if bank:
+        cb, sb = math.cos(bank), math.sin(bank)
+        r, u = (tuple(cb * a - sb * b for a, b in zip(r, u)),
+                tuple(cb * b + sb * a for a, b in zip(r, u)))
+    return np.array([r, u, f])
+
+
+def heading_climb(forward: np.ndarray) -> tuple[float, float]:
+    """(heading, climb) of a forward vector; the inverse of `attitude`."""
+    f = forward
+    return math.atan2(float(f[0]), float(f[2])), math.asin(max(-1.0, min(1.0, float(f[1]))))
+
+
+def bank_of(R: np.ndarray) -> float:
+    """How far an orientation is banked away from wings-level (radians)."""
+    h, c = heading_climb(R[2])
+    level = attitude(h, c)
+    return math.atan2(-float(R[0] @ level[1]), float(R[0] @ level[0]))
+
+
+def wrap_angle(a: float) -> float:
+    """An angle folded into [-pi, pi)."""
+    return (a + math.pi) % (2 * math.pi) - math.pi

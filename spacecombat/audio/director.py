@@ -15,6 +15,7 @@ class AudioDirector:
         self._last_target = 0
         self._lock_timer = 0.0
         self._alarm_timer = 0.0
+        self._terrain_timer = 0.0
 
     def _spatial(self, world, listener, pos) -> tuple[float, float]:
         rel = world.arena.delta(listener.pos, np.asarray(pos, float))
@@ -38,6 +39,8 @@ class AudioDirector:
             elif isinstance(e, Hit):
                 if e.target_id == player.id:
                     self._play("shield_hit", 0.9)
+                    if e.kind == "crash":
+                        self._play("explosion", 0.45)
                 elif e.attacker_id == player.id:
                     self._play("hit", 0.6)
             elif isinstance(e, Killed):
@@ -70,12 +73,17 @@ class AudioDirector:
             self._play("blip")
         self._last_target = player.target_id
 
-    def update(self, dt: float, player) -> None:
-        """Repeating cues: lock-on beeps/tone and the incoming-missile alarm."""
+    def update(self, dt: float, player, pull_up: bool = False) -> None:
+        """Repeating cues: lock-on beeps/tone, the incoming-missile alarm and
+        the terrain warning (pull_up: the ground or a structure is coming)."""
         self._lock_timer -= dt
         self._alarm_timer -= dt
+        self._terrain_timer -= dt
         if not player.alive:
             return
+        if pull_up and self._terrain_timer <= 0:
+            self._play("blip", 0.9)
+            self._terrain_timer = 0.22
         p = player.lock_progress
         if p >= 1.0 and player.missiles > 0:
             if self._lock_timer <= 0:

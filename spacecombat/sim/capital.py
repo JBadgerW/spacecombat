@@ -1,8 +1,8 @@
-"""Capital ships: each team's base in a Capital Ships match.
+"""Capital ships: each team's base in a Team Bases match.
 
-A capital ship is a Ship with kind "capital": it cruises slowly in a straight
-line, can't turn, has a big hull instead of shields (no recharge), and four
-turrets that shoot at enemy fighters. Its team's fighters launch and respawn
+A capital ship is a Ship with kind "capital": a carrier landed on the base's
+surface. It doesn't move, has a big hull instead of shields (no recharge), and
+three turrets on its back that shoot at enemy fighters. Its team's fighters launch and respawn
 alongside it. Destroying the enemy's capital ship wins the match.
 
 For hits, the long hull is a chain of spheres along its axis, so the same
@@ -25,21 +25,21 @@ class CapitalSpec:
     hull: float = 2500.0             # hit points
     laser_armor: float = 0.25        # fraction of laser damage that gets through the hull
                                      # (3 a bolt); missiles do full damage (45)
-    speed: float = 40.0
+    speed: float = 0.0               # landed
     turret_range: float = 1100.0
     turret_cooldown: float = 1.2     # seconds between shots, per turret
     turret_damage: float = 6.0
     turret_error: float = 0.05       # radians of aiming scatter
     turret_bolt_speed: float = 2200.0
-    # Turret mounts, ship-local (x right, y up, z forward): two on top, two below.
-    turrets: tuple = ((0.0, 32.0, 110.0), (0.0, 42.0, -190.0),
-                      (0.0, -32.0, 110.0), (0.0, -42.0, -190.0))
+    # Turret mounts, ship-local (x right, y up, z forward), along its back.
+    turrets: tuple = ((0.0, 32.0, 110.0), (0.0, 36.0, -10.0), (0.0, 42.0, -190.0))
     ram_damage: float = 200.0        # to a fighter that flies into the hull
-    spawn_side: tuple = (220.0, 420.0)   # fighters launch this far off its beam
+    spawn_side: tuple = (220.0, 420.0)   # fighters launch this far off its beam ...
+    spawn_height: tuple = (160.0, 300.0)  # ... at this altitude
 
     def ship_spec(self) -> ShipSpec:
         return ShipSpec(min_speed=self.speed, max_speed=self.speed, pitch_rate=0.0, yaw_rate=0.0,
-                        roll_rate=0.0, radius=self.hull_radius, max_shields=self.hull,
+                        max_climb=0.0, radius=self.hull_radius, max_shields=self.hull,
                         shield_regen=0.0, regen_delay=1e9)
 
     def hull_offsets(self) -> np.ndarray:

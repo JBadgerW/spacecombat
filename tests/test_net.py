@@ -117,7 +117,7 @@ def rig():
 def test_join_and_mirror(rig):
     c = rig.join("guest")
     assert c.status == "connected"
-    assert len(rig.world.ships) == 5 and c.own_id in rig.world.ships
+    assert len(rig.world.fighters()) == 5 and c.own_id in rig.world.ships
     assert rig.world.ships[c.own_id].name == "GUEST"
     run(rig, 30)
     assert set(c.world.ships) == set(rig.world.ships)
@@ -127,10 +127,10 @@ def test_join_and_mirror(rig):
 
 def test_client_input_flies_the_host_ship_and_prediction_agrees(rig):
     c = rig.join("guest")
-    rig.client_inputs["guest"] = ControlState(pitch=1.0, throttle=1.0)
+    rig.client_inputs["guest"] = ControlState(yaw=1.0, throttle=1.0)
     run(rig, 120)
     host_ship = rig.world.ships[c.own_id]
-    assert host_ship.throttle == 1.0 and host_ship.ang_vel[0] > 1.0
+    assert host_ship.throttle == 1.0 and host_ship.ang_vel[1] > 1.0      # turning hard
     # The client's predicted ship is a little ahead of the host's (unprocessed inputs), never far.
     gap = np.linalg.norm(rig.world.arena.delta(host_ship.pos, c.own.pos))
     assert gap < host_ship.speed * DT * 8
@@ -165,15 +165,15 @@ def test_other_ships_lasers_show_up_on_the_client(rig):
 def test_full_game_bot_makes_room_and_returns_when_player_leaves():
     r = Rig(MatchSetup(bots=7, score_limit=0))
     try:
-        assert len(r.world.ships) == 8
+        assert len(r.world.fighters()) == 8
         c = r.join("guest")
-        assert c.status == "connected" and len(r.world.ships) == 8 and len(r.bots) == 6
+        assert c.status == "connected" and len(r.world.fighters()) == 8 and len(r.bots) == 6
         c.close()
         r.clients.clear()
         for _ in range(20):
             r.host.poll()
             time.sleep(0.002)
-        assert len(r.world.ships) == 8 and len(r.bots) == 7
+        assert len(r.world.fighters()) == 8 and len(r.bots) == 7
         assert any("LEFT" in m for m in r.host.messages)
     finally:
         r.close()
@@ -194,7 +194,7 @@ def test_team_join_balances_teams():
     r = Rig(MatchSetup(mode="team", bots=2, score_limit=0))
     try:
         c = r.join("guest")
-        teams = [s.team for s in r.world.ships.values()]
+        teams = [s.team for s in r.world.fighters()]
         assert teams.count(1) == 2 and teams.count(2) == 2
         assert r.world.ships[c.own_id].team == 1
     finally:
