@@ -80,9 +80,12 @@ stick's throttle lever is ignored until you first move it.
   diamond **lead pip** (aim there to hit a moving ship), an edge arrow when
   off screen. Next target picks the enemies nearest your
   crosshair in turn.
+- Two see-through bars flank the crosshair: throttle on the left (your speed
+  is the number under it) and shields on the right (yellow under 50%, red
+  under 25%).
 - Cockpit view has a small console at the bottom centre of the screen. It
-  holds the radar and, beside it, your shields (the upright bar), your
-  target's name, range and shields, and your missiles.
+  holds the radar and, beside it, your target's name, range and shields, and
+  your missiles.
   Chase view (V) has no console; the radar and readouts float at the bottom.
 
 ## Single player

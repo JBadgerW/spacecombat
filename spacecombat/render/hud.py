@@ -1,8 +1,9 @@
 """Heads-up display.
 
 Crosshair, mouse virtual stick, enemy brackets, current target with lead pip
-and off-screen arrow, throttle, score, kill feed, a top-down radar with your
-shields, target and missiles beside it, PULL UP warning, damage flash,
+and off-screen arrow, see-through throttle and shield bars either side of the
+crosshair, score, kill feed, a top-down radar with your target and missiles
+beside it, PULL UP warning, damage flash,
 death/respawn messages.
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ HUD_DIM = (40, 130, 60)
 HUD_FAINT = (25, 70, 35)
 WARN = (255, 220, 70)
 DANGER = (255, 70, 60)
+BAR_ALPHA = 130             # how solid the throttle and shield bars are (255 = solid)
 
 
 def scale(color, k):
@@ -126,13 +128,13 @@ class Hud:
             radar, radar_r, box = L.radar, L.radar_r, L.readouts
 
         if player.alive:
+            self._bars(surf, player, cx, cy)
             self._crosshair(surf, cx, cy)
             if stick is not None:
                 self._stick(surf, cx, cy, stick)
             self._targets(surf, world, player, camera, poses)
         self._radar(surf, world, player, camera, poses, radar, radar_r)
         self._readouts(surf, world, player, poses, box)
-        self._gauges(surf, player, w, h)
         self._score(surf, player, w)
 
         self.draw_feed(surf)
@@ -331,31 +333,16 @@ class Hud:
                             [tip, (x + px * 9, y + py * 9), (x - px * 9, y - py * 9)])
 
     def _readouts(self, surf, world, player, poses, box):
-        """Beside the radar: your shields as an upright bar, then your target
-        (name, range, shields), your missiles and the rapid-fire countdown."""
+        """Beside the radar: your target (name, range, shields), your missiles
+        and the rapid-fire countdown."""
         font = self.font if box.height >= 150 else self.small
         lh = font.render("0").get_height()
 
         def put(s, x, y, color):
             surf.blit(font.render(s, True, color), (x, y))
 
-        # Shields: label on top, percentage underneath.
-        frac = max(0.0, player.shields / player.spec.max_shields)
-        col = HUD_GREEN if frac > 0.5 else WARN if frac > 0.25 else DANGER
-        col_w = font.render("100%").get_width()
-        for s, y, c in (("SHLD", box.top, HUD_DIM), (f"{frac * 100:.0f}%", box.bottom - lh, col)):
-            img = font.render(s, True, c)
-            surf.blit(img, img.get_rect(midtop=(box.left + col_w // 2, y)))
-        bar = pygame.Rect(0, box.top + lh + 3, 16, box.height - 2 * lh - 6)
-        bar.centerx = box.left + col_w // 2
-        pygame.draw.rect(surf, HUD_DIM, bar, 1)
-        fill = int((bar.height - 6) * frac)
-        pygame.draw.rect(surf, col, (bar.x + 3, bar.bottom - 3 - fill, bar.width - 6, fill))
-
-        # The other rows, evenly spaced.
-        x = box.left + col_w + 10
-        width = box.right - x
-        rows = [box.top + i * (box.height - lh) // 4 for i in range(5)]
+        x, width = box.left, box.width
+        rows = [box.top + i * (box.height - lh) // 4 for i in range(5)]      # evenly spaced
 
         target = world.ships.get(player.target_id) if player.alive else None
         if target is not None and target.alive and world.is_enemy(player, target):
@@ -388,20 +375,41 @@ class Hud:
             put(f"RAPID {player.rapid:.0f}", x, rows[4],
                 col if player.rapid > 3 or int(self.clock * 6) % 2 else scale(col, 0.4))
 
-    def _gauges(self, surf, player, w, h):
-        # Throttle (left)
-        bx, by, bh = 30, h - 220, 160
-        pygame.draw.rect(surf, HUD_DIM, (bx, by, 14, bh), 1)
-        fill = int(bh * player.throttle)
-        pygame.draw.rect(surf, HUD_GREEN, (bx + 3, by + bh - fill, 8, fill))
-        self.text(surf, "THR", (bx - 4, by + bh + 6), HUD_DIM)
-        self.text(surf, f"SPD {player.speed:4.0f}", (bx + 24, by + bh - 16))
+    def _bars(self, surf, player, cx, cy):
+        """Upright, see-through bars either side of the crosshair: throttle
+        (with your speed under it) on the left, shields on the right."""
+        frac = max(0.0, player.shields / player.spec.max_shields)
+        col = HUD_GREEN if frac > 0.5 else WARN if frac > 0.25 else DANGER
+        h = surf.get_height()
+        off = max(160, int(h * 0.33))            # clear of the mouse stick's ring
+        self._bar(surf, cx - off, cy, 1, int(h * 0.24), player.throttle, HUD_GREEN,
+                  "SPD", f"{player.speed:.0f}")
+        self._bar(surf, cx + off, cy, -1, int(h * 0.24), frac, col, "SHLD", f"{frac * 100:.0f}%")
 
-        sx, _, sz = player.sector.tolist()
-        self.text(surf, f"SECTOR {sx:+d} {sz:+d}", (w - 20, 20), HUD_DIM, right=True)
+    def _bar(self, surf, x, y, inward, bh, frac, col, label, value):
+        """One bar centred on (x, y), its label above and its value below.
+        It has a line only on its inner side (inward: 1 = right, -1 = left),
+        with a short tick at the top and bottom."""
+        top, bottom = (self.font.render(s, True, col) for s in (label, value))
+        gap = top.get_height() + 6
+        layer = pygame.Surface((max(60, top.get_width(), bottom.get_width()), bh + 2 * gap),
+                               pygame.SRCALPHA)
+        mid = layer.get_width() // 2
+        bar = pygame.Rect(mid - 8, gap, 16, bh)
+        inner = bar.right - 1 if inward > 0 else bar.left
+        pygame.draw.lines(layer, col, False, [(inner - 8 * inward, bar.top), (inner, bar.top),
+                                              (inner, bar.bottom - 1), (inner - 8 * inward, bar.bottom - 1)])
+        fill = int((bh - 6) * min(1.0, max(0.0, frac)))
+        pygame.draw.rect(layer, col, (bar.x + 3, bar.bottom - 3 - fill, bar.width - 6, fill))
+        layer.blit(top, top.get_rect(midtop=(mid, 0)))
+        layer.blit(bottom, bottom.get_rect(midtop=(mid, bar.bottom + 6)))
+        layer.set_alpha(BAR_ALPHA)
+        surf.blit(layer, layer.get_rect(center=(x, y)))
 
     def _score(self, surf, player, w):
         self.text(surf, f"KILLS {player.kills}   DEATHS {player.deaths}", (20, 20), HUD_DIM)
+        sx, _, sz = player.sector.tolist()
+        self.text(surf, f"SECTOR {sx:+d} {sz:+d}", (w - 20, 20), HUD_DIM, right=True)
 
     def _radar(self, surf, world, player, camera, poses, center, r):
         """Top-down radar, heading up: you're at the centre, flying up the

@@ -1,7 +1,7 @@
 """The cockpit's instrument panel: a wireframe console at the bottom centre of
 the screen (cockpit view only), with a clear view on both sides of it.
 
-It holds the radar scope and, beside it, the readouts (shields, target,
+It holds the radar scope and, beside it, the readouts (target and
 missiles). This draws the console; the HUD draws the instruments' contents
 over it.
 """
