@@ -48,9 +48,7 @@ stick's throttle lever is ignored until you first move it.
 ## The base
 
 - **Altitude:** from the ground up to a ceiling at 650. Over the top 220 you
-  can climb less and less steeply, and at the ceiling you level off. The
-  **ALT** scope (the right-hand dial on the panel) shows your height, the
-  ceiling band (shaded) and your target's height.
+  can climb less and less steeply, and at the ceiling you level off.
 - **Structures:** about 50 indestructible towers (up to 330 tall) and low
   bunkers. Lasers and missiles stop on them and on the ground, and they block
   missile locks and the guns' line of sight. Use them for cover.
@@ -80,13 +78,14 @@ stick's throttle lever is ignored until you first move it.
   possible, with 2 seconds of spawn shield (your ship blinks).
 - HUD: brackets on enemies in view; the current target gets full brackets, a
   diamond **lead pip** (aim there to hit a moving ship), an edge arrow when
-  off screen, and an info box. Next target picks the enemies nearest your
+  off screen. Next target picks the enemies nearest your
   crosshair in turn.
 - Cockpit view has an instrument panel across the bottom quarter of the
-  screen. The radar and altimeter are set into its centre hood, and warning lights
-  on the left console show **LOCK** (missile lock), **MSL** (missile
+  screen. Its centre hood holds the radar and, beside it, your shields (the
+  upright bar), your target's name, range and shields, and your missiles.
+  Warning lights on the left console show **LOCK** (missile lock), **MSL** (missile
   incoming, flashing), **SHLD** (shields under 25%) and **SPWN** (spawn
-  shield). Chase view (V) has no panel; the radar floats at the bottom.
+  shield). Chase view (V) has no panel; the radar and readouts float at the bottom.
 
 ## Single player
 
@@ -134,7 +133,7 @@ pickups float over the base; fly through one to take it:
 
 - **Cyan diamond, shields:** recharged to full at once.
 - **Yellow cube, rapid fire:** twice the fire rate for 10 seconds (the
-  countdown shows next to your missiles).
+  countdown shows under your missiles).
 - **Orange pyramid, missiles:** rack refilled.
 
 A taken power-up reappears somewhere else 12 seconds later, as a random kind.
@@ -207,6 +206,6 @@ Phases 1-8 built an open-space dogfight in a 3D wrap-around cube (engine,
 input + Controls menu, combat, single player, missiles, LAN, polish, match
 options). That proved too hard to fight in, so the game was reworked into
 low-level combat over an enemy base: arcade flight with a ceiling, terrain
-and crashing, ground guns, a top-down radar and altimeter. The asteroid and
+and crashing, ground guns and a top-down radar. The asteroid and
 3D reference-grid options were retired; capital ships became landed team
 bases.

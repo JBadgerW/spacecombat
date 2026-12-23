@@ -1,9 +1,9 @@
 """The cockpit's instrument panel: a wireframe console across the bottom
 quarter of the screen (cockpit view only).
 
-The centre hood holds the two radar scopes. The side consoles carry a row of
-warning lights; the throttle, shield and target readouts are HUD, projected
-on the canopy glass, so they are drawn over the panel unchanged.
+The centre hood holds the radar scope and, beside it, the readouts (shields,
+target, missiles). The left console carries a row of warning lights. This
+draws the console; the HUD draws the instruments' contents over it.
 """
 from __future__ import annotations
 
@@ -13,6 +13,13 @@ FRAME = (40, 130, 60)       # main structure lines
 DETAIL = (25, 70, 35)       # seams, lip, bezels
 LIGHT_OFF = (25, 70, 35)
 PANEL_FRACTION = 0.25
+
+
+def readout_box(w: int, radar_y: int, r: int) -> pygame.Rect:
+    """The space for the readouts, just right of centre. The radar (radius r)
+    is its neighbour on the left."""
+    top = radar_y - r - 20                       # level with the radar's label
+    return pygame.Rect(w // 2 + 14, top, 2 * r + 24, radar_y + r - top)
 
 
 class PanelLayout:
@@ -25,11 +32,10 @@ class PanelLayout:
         self.radar_r = int(max(36, min(90, ph * 0.27)))
         r = self.radar_r
         self.radar_y = int(self.top + ph * 0.57)
-        self.radar_fwd = (w // 2 - r - 14, self.radar_y)
-        self.radar_aft = (w // 2 + r + 14, self.radar_y)
+        self.radar = (w // 2 - r - 14, self.radar_y)
+        self.readouts = readout_box(w, self.radar_y, r)
         hood = 2 * r + 46                            # half width of the hood top
-        # Side consoles sit lower than the hood, below the HUD's target readout
-        # (which ends 136 px above the bottom of the screen).
+        # Side consoles sit lower than the hood, for a better view.
         self.side_y = int(max(self.top + ph * 0.16, h - 136))
         self.hood_l, self.hood_r = w // 2 - hood, w // 2 + hood
         bevel = int(w * 0.04)
@@ -37,7 +43,7 @@ class PanelLayout:
         self.outline = [(0, self.side_y), (self.bevel_l, self.side_y), (self.hood_l, self.top),
                         (self.hood_r, self.top), (self.bevel_r, self.side_y), (w, self.side_y)]
         self.fill = [(0, h)] + self.outline + [(w, h)]
-        # The warning lights go where no HUD readout is (those hug the corners).
+        # The warning lights go where no HUD readout is (the throttle is in the corner).
         self.lights_x = (170, self.bevel_l - 24)
         self.lights_y = int(self.side_y + (h - self.side_y) * 0.30)
 
@@ -76,20 +82,19 @@ class CockpitPanel:
         for x, d in ((L.bevel_l, -1), (L.bevel_r, 1)):
             pygame.draw.aaline(layer, DETAIL, (x, L.side_y + 6 - top), (x + d * lean * 2, h - top))
 
-        # Radar bezels.
+        # Radar bezel, and a rectangular one around the readouts.
         r = L.radar_r
-        for cx, cy in (L.radar_fwd, L.radar_aft):
-            cy -= top
-            pygame.draw.circle(layer, DETAIL, (cx, cy), r + 6, 1)
-            for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-                pygame.draw.circle(layer, DETAIL, (cx + dx * (r + 4), cy + dy * (r + 4)), 2, 1)
+        cx, cy = L.radar[0], L.radar[1] - top
+        pygame.draw.circle(layer, DETAIL, (cx, cy), r + 6, 1)
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            pygame.draw.circle(layer, DETAIL, (cx + dx * (r + 4), cy + dy * (r + 4)), 2, 1)
+        pygame.draw.rect(layer, DETAIL, L.readouts.move(0, -top).inflate(12, 12), 1)
 
-        # Side-console seams (kept out of the corners, where the HUD's gauges are).
+        # Side-console seams (the left one stops short of the throttle gauge).
         seam_y = int(L.side_y + (h - L.side_y) * 0.62) - top
         if L.bevel_l - lean > 170:
             pygame.draw.aaline(layer, DETAIL, (170, seam_y), (L.bevel_l - lean, seam_y))
-        if w - 280 > L.bevel_r + lean:
-            pygame.draw.aaline(layer, DETAIL, (L.bevel_r + lean, seam_y), (w - 280, seam_y))
+        pygame.draw.aaline(layer, DETAIL, (L.bevel_r + lean, seam_y), (w, seam_y))
         return layer
 
     def draw(self, surf: pygame.Surface, player, font, blink: bool) -> PanelLayout:

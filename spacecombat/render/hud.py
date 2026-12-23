@@ -1,8 +1,9 @@
 """Heads-up display.
 
 Crosshair, mouse virtual stick, enemy brackets, current target with lead pip
-and off-screen arrow, throttle, shields, score, kill feed, a top-down radar
-and an altimeter, PULL UP warning, damage flash, death/respawn messages.
+and off-screen arrow, throttle, score, kill feed, a top-down radar with your
+shields, target and missiles beside it, PULL UP warning, damage flash,
+death/respawn messages.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from ..sim.aim import lead_point
 from ..sim.events import Hit, Killed, PowerupTaken, Respawned
 from ..sim.powerups import LABELS as POWERUP_LABELS
 from ..sim.rules import TEAMS, standings, team_scores
-from .cockpit import CockpitPanel
+from .cockpit import CockpitPanel, readout_box
 from .models import PALETTE, POWERUP_COLORS
 from .vecfont import Font
 
@@ -117,20 +118,21 @@ class Hud:
         if chase:
             self.panel_top = None
             r = 52
-            radar = ((w // 2 - r - 10, h - r - 18), (w // 2 + r + 10, h - r - 18), r)
+            radar, radar_r = (w // 2 - r - 14, h - r - 18), r
+            box = readout_box(w, radar[1], r)
         else:
             L = self.panel.draw(surf, player, self.small, blink=(self.clock % 0.5) < 0.3)
             self.panel_top = L.top
-            radar = (L.radar_fwd, L.radar_aft, L.radar_r)
+            radar, radar_r, box = L.radar, L.radar_r, L.readouts
 
         if player.alive:
             self._crosshair(surf, cx, cy)
             if stick is not None:
                 self._stick(surf, cx, cy, stick)
             self._targets(surf, world, player, camera, poses)
-        self._radar(surf, world, player, camera, poses, radar[0], radar[2])
-        self._altimeter(surf, world, player, radar[1], radar[2])
-        self._gauges(surf, player, w, h, world.tuning.missile.carried)
+        self._radar(surf, world, player, camera, poses, radar, radar_r)
+        self._readouts(surf, world, player, poses, box)
+        self._gauges(surf, player, w, h)
         self._score(surf, player, w)
 
         self.draw_feed(surf)
@@ -258,8 +260,6 @@ class Hud:
             dist = float(np.linalg.norm(rel))
             c = camera.to_camera((rel + cam_off)[None, :])[0]
             is_target = ship is target
-            if is_target:
-                self._target_info(surf, ship, dist, w, h)
             if dist > camera.view_range:
                 if is_target:
                     self._edge_arrow(surf, c, camera, PALETTE[ship.color])
@@ -330,16 +330,65 @@ class Hud:
         pygame.draw.aalines(surf, color, True,
                             [tip, (x + px * 9, y + py * 9), (x - px * 9, y - py * 9)])
 
-    def _target_info(self, surf, ship, dist, w, h):
-        x, y = w - 260, h - 190
-        col = PALETTE[ship.color]
-        self.text(surf, f"TGT {ship.name}", (x, y), col)
-        self.text(surf, f"RNG {dist:5.0f}", (x, y + 18), HUD_DIM)
-        frac = max(0.0, ship.shields / ship.spec.max_shields)
-        pygame.draw.rect(surf, HUD_DIM, (x, y + 40, 120, 8), 1)
-        pygame.draw.rect(surf, col, (x + 2, y + 42, int(116 * frac), 4))
+    def _readouts(self, surf, world, player, poses, box):
+        """Beside the radar: your shields as an upright bar, then your target
+        (name, range, shields), your missiles and the rapid-fire countdown."""
+        font = self.font if box.height >= 150 else self.small
+        lh = font.render("0").get_height()
 
-    def _gauges(self, surf, player, w, h, player_carried: int = 4):
+        def put(s, x, y, color):
+            surf.blit(font.render(s, True, color), (x, y))
+
+        # Shields: label on top, percentage underneath.
+        frac = max(0.0, player.shields / player.spec.max_shields)
+        col = HUD_GREEN if frac > 0.5 else WARN if frac > 0.25 else DANGER
+        col_w = font.render("100%").get_width()
+        for s, y, c in (("SHLD", box.top, HUD_DIM), (f"{frac * 100:.0f}%", box.bottom - lh, col)):
+            img = font.render(s, True, c)
+            surf.blit(img, img.get_rect(midtop=(box.left + col_w // 2, y)))
+        bar = pygame.Rect(0, box.top + lh + 3, 16, box.height - 2 * lh - 6)
+        bar.centerx = box.left + col_w // 2
+        pygame.draw.rect(surf, HUD_DIM, bar, 1)
+        fill = int((bar.height - 6) * frac)
+        pygame.draw.rect(surf, col, (bar.x + 3, bar.bottom - 3 - fill, bar.width - 6, fill))
+
+        # The other rows, evenly spaced.
+        x = box.left + col_w + 10
+        width = box.right - x
+        rows = [box.top + i * (box.height - lh) // 4 for i in range(5)]
+
+        target = world.ships.get(player.target_id) if player.alive else None
+        if target is not None and target.alive and world.is_enemy(player, target):
+            tcol = PALETTE[target.color]
+            name = target.name
+            while len(name) > 1 and font.render(name).get_width() > width:
+                name = name[:-1]
+            put(name, x, rows[0], tcol)
+            dist = float(np.linalg.norm(world.arena.delta(poses[player.id][0], poses[target.id][0])))
+            put(f"RNG {dist:.0f}", x, rows[1], HUD_DIM)
+            tfrac = max(0.0, target.shields / target.spec.max_shields)
+            ty = rows[2] + lh // 2 - 4
+            pygame.draw.rect(surf, HUD_DIM, (x, ty, width, 8), 1)
+            pygame.draw.rect(surf, tcol, (x + 2, ty + 2, int((width - 4) * tfrac), 4))
+        else:
+            put("NO TARGET", x, rows[0], HUD_FAINT)
+
+        put("MSL", x, rows[3], HUD_DIM)
+        mx = x + font.render("MSL").get_width() + 6
+        carried = max(1, world.tuning.missile.carried)
+        pitch = min(16, max(3, (box.right - mx) // carried))
+        for i in range(carried):
+            pip = (mx + i * pitch, rows[3], max(2, pitch - 4), lh)
+            if i < player.missiles:
+                pygame.draw.rect(surf, HUD_GREEN, pip)
+            else:
+                pygame.draw.rect(surf, HUD_FAINT, pip, 1)
+        if player.rapid > 0:
+            col = POWERUP_COLORS["rapid"]
+            put(f"RAPID {player.rapid:.0f}", x, rows[4],
+                col if player.rapid > 3 or int(self.clock * 6) % 2 else scale(col, 0.4))
+
+    def _gauges(self, surf, player, w, h):
         # Throttle (left)
         bx, by, bh = 30, h - 220, 160
         pygame.draw.rect(surf, HUD_DIM, (bx, by, 14, bh), 1)
@@ -347,28 +396,6 @@ class Hud:
         pygame.draw.rect(surf, HUD_GREEN, (bx + 3, by + bh - fill, 8, fill))
         self.text(surf, "THR", (bx - 4, by + bh + 6), HUD_DIM)
         self.text(surf, f"SPD {player.speed:4.0f}", (bx + 24, by + bh - 16))
-
-        # Missiles (above the shields)
-        mx, my = w - 260, h - 112
-        self.text(surf, "MSL", (mx, my), HUD_DIM)
-        for i in range(player_carried):
-            box = (mx + 40 + i * 16, my + 3, 10, 12)
-            if i < player.missiles:
-                pygame.draw.rect(surf, HUD_GREEN, box)
-            else:
-                pygame.draw.rect(surf, HUD_FAINT, box, 1)
-        if player.rapid > 0:
-            col = POWERUP_COLORS["rapid"]
-            self.text(surf, f"RAPID {player.rapid:2.0f}", (mx + 120, my), col if player.rapid > 3 or
-                      int(self.clock * 6) % 2 else scale(col, 0.4))
-
-        # Shields (bottom right)
-        frac = max(0.0, player.shields / player.spec.max_shields)
-        col = HUD_GREEN if frac > 0.5 else WARN if frac > 0.25 else DANGER
-        x, y = w - 260, h - 60
-        self.text(surf, f"SHIELDS {frac * 100:3.0f}%", (x, y - 20), col)
-        pygame.draw.rect(surf, HUD_DIM, (x, y, 220, 14), 1)
-        pygame.draw.rect(surf, col, (x + 3, y + 3, int(214 * frac), 8))
 
         sx, _, sz = player.sector.tolist()
         self.text(surf, f"SECTOR {sx:+d} {sz:+d}", (w - 20, 20), HUD_DIM, right=True)
@@ -436,36 +463,6 @@ class Hud:
                 continue
             col = DANGER if m.target_id == player.id else (230, 230, 230)
             pygame.draw.line(surf, col, (bx - 1, by), (bx + 1, by))
-
-    def _altimeter(self, surf, world, player, center, r):
-        """Your height between the ground (bottom) and the ceiling (top), with
-        the band where climbing is limited shaded, and your target's height."""
-        x0, y0 = center
-        pygame.draw.circle(surf, HUD_DIM, (x0, y0), r, 1)
-        self.text(surf, "ALT", (x0, y0 - r - 18), HUD_DIM, center=True)
-        arena = world.arena
-        top, bot = y0 - int(r * 0.75), y0 + int(r * 0.75)
-        span = bot - top
-
-        def y_of(alt):
-            return int(bot - span * max(0.0, min(1.0, alt / arena.ceiling)))
-
-        band = y_of(arena.ceiling - arena.band)
-        pygame.draw.rect(surf, HUD_FAINT, (x0 - 8, top, 16, band - top))
-        pygame.draw.line(surf, HUD_DIM, (x0, top), (x0, bot))
-        pygame.draw.line(surf, HUD_DIM, (x0 - 14, bot), (x0 + 14, bot))          # the ground
-        pygame.draw.line(surf, HUD_DIM, (x0 - 10, top), (x0 + 10, top))          # the ceiling
-        target = world.ships.get(player.target_id)
-        if target is not None and target.alive:
-            ty = y_of(float(target.pos[1]))
-            pygame.draw.line(surf, PALETTE[target.color], (x0 + 3, ty), (x0 + 12, ty))
-        if not player.alive:
-            return
-        alt = float(player.pos[1])
-        py = y_of(alt)
-        col = WARN if pull_up(world, player) else HUD_GREEN
-        pygame.draw.polygon(surf, col, [(x0 - 3, py), (x0 - 12, py - 5), (x0 - 12, py + 5)])
-        self.text(surf, f"{alt:3.0f}", (x0 - 16, py - 8), col, right=True)
 
 
 _pull_up_memo: list = [None, False]

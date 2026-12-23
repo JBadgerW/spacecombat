@@ -76,10 +76,10 @@ def test_cockpit_panel_layout():
         L = PanelLayout(w, h)
         assert L.top == int(h * 0.75)
         r = L.radar_r
-        for cx, cy in (L.radar_fwd, L.radar_aft):          # scopes sit inside the hood
-            assert L.top < cy - r - 18 and cy + r + 6 < h
-            assert L.hood_l < cx - r and cx + r < L.hood_r
-        assert L.side_y >= h - 136                            # below the HUD target readout
+        cx, cy = L.radar                                   # both instruments sit inside the hood
+        assert L.top < cy - r - 18 and cy + r + 6 < h
+        assert L.hood_l < cx - r and cx + r < L.readouts.left
+        assert L.top < L.readouts.top and L.readouts.bottom < h and L.readouts.right < L.hood_r
 
 
 def test_panel_only_in_cockpit_view(game):
