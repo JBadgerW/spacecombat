@@ -121,7 +121,7 @@ class Hud:
             radar, radar_r = (w // 2 - r - 14, h - r - 18), r
             box = readout_box(w, radar[1], r)
         else:
-            L = self.panel.draw(surf, player, self.small, blink=(self.clock % 0.5) < 0.3)
+            L = self.panel.draw(surf)
             self.panel_top = L.top
             radar, radar_r, box = L.radar, L.radar_r, L.readouts
 

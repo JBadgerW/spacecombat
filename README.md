@@ -80,12 +80,10 @@ stick's throttle lever is ignored until you first move it.
   diamond **lead pip** (aim there to hit a moving ship), an edge arrow when
   off screen. Next target picks the enemies nearest your
   crosshair in turn.
-- Cockpit view has an instrument panel across the bottom quarter of the
-  screen. Its centre hood holds the radar and, beside it, your shields (the
-  upright bar), your target's name, range and shields, and your missiles.
-  Warning lights on the left console show **LOCK** (missile lock), **MSL** (missile
-  incoming, flashing), **SHLD** (shields under 25%) and **SPWN** (spawn
-  shield). Chase view (V) has no panel; the radar and readouts float at the bottom.
+- Cockpit view has a small console at the bottom centre of the screen. It
+  holds the radar and, beside it, your shields (the upright bar), your
+  target's name, range and shields, and your missiles.
+  Chase view (V) has no console; the radar and readouts float at the bottom.
 
 ## Single player
 
