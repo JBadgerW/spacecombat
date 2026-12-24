@@ -237,3 +237,31 @@ def test_discovery_finds_the_host(rig):
         assert info["name"] == "HOSTY" and addr[1] == rig.host.port
     finally:
         scan.close()
+
+
+def test_discovery_lists_a_host_once_even_if_it_answers_twice():
+    """A host can hear both the broadcast and the 127.0.0.1 probe and reply to
+    each; the list should show it once, at its network address."""
+    class FakeSock:
+        def __init__(self, packets):
+            self.packets = list(packets)
+
+        def recvfrom(self, _n):
+            if not self.packets:
+                raise BlockingIOError
+            return self.packets.pop(0)
+
+        def close(self):
+            pass
+
+    reply = {"name": "HOSTY", "port": 47800, "id": "abc123"}
+    other = {"name": "OTHER", "port": 47800, "id": "def456"}
+    scan = LanScanner(0)
+    scan.sock.close()
+    scan.sock = FakeSock([(P.encode(P.DISCOVER_REPLY, reply), ("127.0.0.1", 5000)),
+                          (P.encode(P.DISCOVER_REPLY, reply), ("10.1.2.3", 5000)),
+                          (P.encode(P.DISCOVER_REPLY, reply), ("127.0.0.1", 5000)),
+                          (P.encode(P.DISCOVER_REPLY, other), ("10.1.2.9", 5000))])
+    scan.poll()
+    assert [(addr, info["name"]) for addr, info in scan.games()] == [
+        (("10.1.2.3", 47800), "HOSTY"), (("10.1.2.9", 47800), "OTHER")]

@@ -10,6 +10,7 @@ when the match is full; a leaving player's place goes back to a bot.
 """
 from __future__ import annotations
 
+import os
 import socket
 import time
 from collections import deque
@@ -47,6 +48,7 @@ class HostSession:
     def __init__(self, host_name: str, port: int = P.GAME_PORT,
                  discovery_port: int = P.DISCOVERY_PORT, bind: str = ""):
         self.host_name = host_name
+        self.game_id = os.urandom(6).hex()        # tells discovery replies from one host apart
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind((bind, port))               # raises OSError if the port is busy
         self.sock.setblocking(False)
@@ -99,7 +101,7 @@ class HostSession:
         mode = "TEAMS" if self.setup and self.setup.mode == "team" else "FREE-FOR-ALL"
         return {"name": self.host_name, "port": self.port, "mode": mode, "humans": humans,
                 "ships": len(self.world.fighters()) if self.world else 0, "max": MAX_SHIPS,
-                "version": P.VERSION}
+                "version": P.VERSION, "id": self.game_id}
 
     def _unique_name(self, name: str) -> str:
         name = (name or "PILOT").upper()[:12]

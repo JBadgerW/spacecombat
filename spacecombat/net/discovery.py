@@ -68,7 +68,7 @@ class LanScanner:
 
     def __init__(self, port: int = P.DISCOVERY_PORT):
         self.port = port
-        self.found: dict[tuple, dict] = {}     # (host ip, game port) -> info (+ "seen")
+        self.found: dict = {}     # game id -> info (+ "seen", and "addr": (host ip, game port))
         self.sock = _udp(0, broadcast=True)
 
     def scan(self) -> None:
@@ -94,9 +94,16 @@ class LanScanner:
                 continue
             if kind != P.DISCOVER_REPLY:
                 continue
-            key = (addr[0], int(info.get("port", P.GAME_PORT)))
-            changed |= key not in self.found
+            where = (addr[0], int(info.get("port", P.GAME_PORT)))
+            # A host can answer both the broadcast and the 127.0.0.1 probe:
+            # list it once, at its network address rather than loopback.
+            key = info.get("id") or where
+            old = self.found.get(key)
+            if old and old["addr"] != where and where[0].startswith("127."):
+                where = old["addr"]
+            changed |= old is None or old["addr"] != where
             info["seen"] = now
+            info["addr"] = where
             self.found[key] = info
         for key in [k for k, v in self.found.items() if now - v["seen"] > self.EXPIRE]:
             del self.found[key]
@@ -104,7 +111,8 @@ class LanScanner:
         return changed
 
     def games(self) -> list[tuple[tuple, dict]]:
-        return sorted(self.found.items(), key=lambda kv: (kv[1].get("name", ""), kv[0]))
+        return sorted(((info["addr"], info) for info in self.found.values()),
+                      key=lambda kv: (kv[1].get("name", ""), kv[0]))
 
     def close(self) -> None:
         self.sock.close()
