@@ -1,0 +1,88 @@
+# Builds standalone games for Windows, macOS and Linux with PyInstaller.
+# Push a tag like v0.1.0 to build and attach them to a GitHub release, or run
+# it by hand from the Actions tab (the builds then appear as downloadable
+# artifacts on that run).
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04's older glibc lets the Linux build run on more distros.
+          - os: ubuntu-22.04
+            asset: spacecombat-linux-x86_64.tar.gz
+          - os: windows-latest
+            asset: spacecombat-windows-x86_64.zip
+          - os: macos-latest
+            asset: spacecombat-macos-arm64.zip
+    runs-on: ${{ matrix.os }}
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[dev]" pyinstaller
+
+      - name: Test
+        run: python -m pytest -q
+
+      - name: Build
+        run: pyinstaller --noconfirm packaging/spacecombat.spec
+
+      - name: Smoke test the build (Linux / Windows)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: ./dist/spacecombat --quick --autopilot --exit-after 3
+
+      - name: Smoke test the build (macOS)
+        if: runner.os == 'macOS'
+        run: ./dist/SpaceCombat.app/Contents/MacOS/spacecombat --quick --autopilot --exit-after 3
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: tar -czf ${{ matrix.asset }} -C dist spacecombat
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist/spacecombat.exe -DestinationPath ${{ matrix.asset }}
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/SpaceCombat.app ${{ matrix.asset }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: assets/*
+          generate_release_notes: true

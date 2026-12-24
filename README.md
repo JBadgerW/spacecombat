@@ -10,12 +10,37 @@ you come back in over the opposite side.
 
 ## Run
 
-    python3 -m venv --system-site-packages .venv
+    python3 -m venv .venv
     .venv/bin/pip install -e .[dev]
     .venv/bin/python -m spacecombat          # title screen
     .venv/bin/python -m spacecombat --quick  # straight into a match with your last settings
                                              # (also --bots N, --difficulty ace, --teams)
     .venv/bin/python -m pytest
+
+## Standalone builds
+
+To play on a computer without Python, download the build for that system
+from the GitHub release. It is one file you can copy (a USB stick works) and
+run:
+
+- **Windows:** unzip and run `spacecombat.exe`. The first time you host or join
+  a LAN game, Windows asks whether to allow it through the firewall: allow it.
+- **macOS (Apple Silicon):** unzip and open `SpaceCombat.app`. It isn't signed,
+  so the first time, right-click it and choose Open (or run
+  `xattr -cr SpaceCombat.app`).
+- **Linux (x86_64):** extract and run `./spacecombat`. If you copied it off a
+  FAT-formatted USB stick, run `chmod +x spacecombat` first.
+
+Settings are kept in the same place as when you run from source.
+
+To make a release, push a version tag: `git tag v0.1.0 && git push origin
+v0.1.0`. The GitHub Actions workflow in `.github/workflows/build.yml` tests
+and builds on all three systems and attaches the builds to the release. You
+can also start it by hand from the Actions tab. To build only for the
+computer you're on:
+
+    .venv/bin/pip install pyinstaller
+    .venv/bin/pyinstaller --noconfirm packaging/spacecombat.spec   # -> dist/
 
 ## Controls
 
