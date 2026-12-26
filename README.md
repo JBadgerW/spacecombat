@@ -8,7 +8,17 @@ the ground or a structure and it costs you shields; hit them often enough and
 you're destroyed. The base wraps around at its edges: fly off one side and
 you come back in over the opposite side.
 
-## Run
+## Download
+
+No Python needed. Grab the file for your system, unpack it and run the game:
+
+- **Windows:** [spacecombat-windows-x86_64.zip](https://github.com/JBadgerW/spacecombat/releases/latest/download/spacecombat-windows-x86_64.zip)
+- **Linux:** [spacecombat-linux-x86_64.tar.gz](https://github.com/JBadgerW/spacecombat/releases/latest/download/spacecombat-linux-x86_64.tar.gz)
+
+For other versions, see [all releases](https://github.com/JBadgerW/spacecombat/releases).
+See [Standalone builds](#standalone-builds) for first-run tips.
+
+## Run from source
 
     python3 -m venv .venv
     .venv/bin/pip install -e .[dev]
