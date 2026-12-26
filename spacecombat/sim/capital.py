@@ -36,7 +36,7 @@ class CapitalSpec:
     turret_damage: float = 6.0
     turret_error: float = 0.05       # radians of aiming scatter
     turret_bolt_speed: float = 2200.0
-    turret_hp: float = 48.0          # four laser hits, or a missile
+    turret_hp: float = 88.0          # eight laser hits (12 each), or two missiles (45 each)
     turret_radius: float = 24.0      # what shots have to hit
     turret_rebuild: float = 600.0    # seconds after being destroyed
     # Turret centres, ship-local (x right, y up, z forward), along its back.

@@ -185,8 +185,10 @@ def test_shots_aimed_at_a_turret_destroy_it_and_spare_the_hull(k, side, up, fwd)
     me = w.add_ship("ME", team=1)
     tur = w.turrets_of(2)[k]
     start = w.arena.wrap(tur.pos + np.array([side, up, fwd]) @ blue.R)
-    hits = shoot(w, me, start, tur.pos, 4)
-    assert [h.target_id for h in hits] == [tur.id] * 4
+    hits = shoot(w, me, start, tur.pos, 7)
+    assert tur.alive
+    hits += shoot(w, me, start, tur.pos)
+    assert [h.target_id for h in hits] == [tur.id] * 8
     assert not tur.alive and blue.shields == blue.spec.max_shields
     assert me.kills == 1 and w.over is None
     assert sum(t.alive for t in w.turrets_of(2)) == 2
@@ -219,6 +221,15 @@ def test_missiles_hit_the_part_they_are_locked_on():
             for _ in range(120):
                 hits += [e for e in w.step({}, DT) if isinstance(e, ev.Hit) and e.kind == "missile"]
             assert [h.target_id for h in hits] == [target.id]
+
+
+def test_two_missiles_destroy_a_turret():
+    w, red, blue = capital_world()
+    tur = w.turrets_of(2)[0]
+    w.damage(tur, w.tuning.missile.damage, 0, tur.pos, "missile", [])
+    assert tur.alive
+    w.damage(tur, w.tuning.missile.damage, 0, tur.pos, "missile", [])
+    assert not tur.alive
 
 
 def test_a_dead_turret_stays_silent_for_ten_minutes_then_returns():

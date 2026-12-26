@@ -155,8 +155,8 @@ half the base away from the other one.
   a missile its full 45. Missiles are your anti-ship weapon.
 - Three turrets along its back shoot at enemy fighters within about 1,100
   units. Pilots they shoot down don't count toward the score.
-- Each turret can be targeted and destroyed by itself: four laser hits or one
-  missile. **It counts as a kill**, but does no damage to the carrier's hull.
+- Each turret can be targeted and destroyed by itself: eight laser hits or two
+  missiles. **It counts as a kill**, but does no damage to the carrier's hull.
   A destroyed turret stays out of action for 10 minutes.
 - You launch, and respawn, alongside your own carrier.
 - Flying into a carrier's hull destroys your fighter.
