@@ -151,10 +151,13 @@ half the base away from the other one.
 
 - **Destroy the enemy carrier to win**, whatever the score. The score limit
   still applies too, so set it to NONE for a pure carrier battle.
-- Its hull has 2,500 points and is armoured: a laser bolt does only 3 damage,
+- Its hull has 1,250 points and is armoured: a laser bolt does only 3 damage,
   a missile its full 45. Missiles are your anti-ship weapon.
 - Three turrets along its back shoot at enemy fighters within about 1,100
-  units. Turret kills don't count toward the score.
+  units. Pilots they shoot down don't count toward the score.
+- Each turret can be targeted and destroyed by itself: four laser hits or one
+  missile. **It counts as a kill**, but does no damage to the carrier's hull.
+  A destroyed turret stays out of action for 10 minutes.
 - You launch, and respawn, alongside your own carrier.
 - Flying into a carrier's hull destroys your fighter.
 - About a third of the bots are raiders that go after the enemy carrier (and

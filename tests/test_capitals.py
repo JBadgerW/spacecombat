@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from spacecombat.input.controls import ControlState
 from spacecombat.match import MatchSetup, build_match
@@ -56,10 +57,11 @@ def test_turrets_shoot_enemy_fighters_but_not_friends():
     enemy = w.add_ship("E", team=2, pos=w.arena.wrap(red.pos + red.R[1] * 600), R=red.R)
     enemy.invulnerable = 0
     shots, hits = 0, []
+    turrets = {t.id for t in w.turrets_of(1)}
     for _ in range(240):
         evs = w.step({}, DT)
-        shots += sum(1 for e in evs if isinstance(e, ev.LaserFired) and e.ship_id == red.id)
-        hits += [e for e in evs if isinstance(e, ev.Hit) and e.attacker_id == red.id]
+        shots += sum(1 for e in evs if isinstance(e, ev.LaserFired) and e.ship_id in turrets)
+        hits += [e for e in evs if isinstance(e, ev.Hit) and e.attacker_id in turrets]
     assert shots > 4
     assert hits and all(h.target_id == enemy.id for h in hits)
     assert hits[0].damage == w.tuning.capital.turret_damage
@@ -131,11 +133,108 @@ def test_lan_client_sees_capital_ships():
             time.sleep(0.002)
         assert client.status == "connected"
         # Full game (8 fighters): the guest took a bot's seat; carriers don't count.
-        assert len(world.fighters()) == 8 and len(world.ships) == 10 + len(world.guns())
+        assert len(world.fighters()) == 8 and len(world.ships) == 16 + len(world.guns())
         cw = client.world
         assert cw.rules.capitals
         caps = [s for s in cw.ships.values() if s.is_capital]
         assert len(caps) == 2 and caps[0].spec.max_shields == world.tuning.capital.hull
+        theirs = cw.turrets_of(2)
+        assert len(theirs) == 3 and theirs[0].spec.max_shields == world.tuning.capital.turret_hp
+        # A turret destroyed on the host is gone on the client too.
+        gone = world.turrets_of(2)[1]
+        host.after_step(world.step({}, DT))
+        events = []
+        world.damage(gone, 1e6, me.id, gone.pos, "laser", events)
+        for i in range(60):
+            host.after_step(events + world.step({}, DT))
+            events = []
+            client.poll()
+            host.poll()
+            client.update_render(DT)
+            time.sleep(0.001)
+        assert not cw.ships[gone.id].alive and cw.capital_of(2).alive
     finally:
         client.close()
         host.close()
+
+
+def shoot(w, attacker, start, at, n=1):
+    """Fire n bolts from start straight at a point; return the Hit events."""
+    d = w.arena.delta(start, at)
+    d = d / np.linalg.norm(d)
+    hits = []
+    for _ in range(n):
+        w.lasers.add(start, d * 2600, attacker.id, attacker.team, 0.6)
+        for _ in range(20):
+            hits += [e for e in w.step({}, DT) if isinstance(e, ev.Hit) and e.attacker_id == attacker.id]
+    return hits
+
+
+def test_carrier_hull_and_turrets():
+    w, red, blue = capital_world()
+    assert red.spec.max_shields == 1250
+    for team in (1, 2):
+        assert len(w.turrets_of(team)) == 3
+    assert w.tuning.capital.turret_rebuild == 600
+
+
+@pytest.mark.parametrize("side,up,fwd", [(400, 120, 0), (0, 150, 600), (0, 250, -500), (300, 200, 300)])
+@pytest.mark.parametrize("k", [0, 1, 2])
+def test_shots_aimed_at_a_turret_destroy_it_and_spare_the_hull(k, side, up, fwd):
+    w, red, blue = capital_world()
+    me = w.add_ship("ME", team=1)
+    tur = w.turrets_of(2)[k]
+    start = w.arena.wrap(tur.pos + np.array([side, up, fwd]) @ blue.R)
+    hits = shoot(w, me, start, tur.pos, 4)
+    assert [h.target_id for h in hits] == [tur.id] * 4
+    assert not tur.alive and blue.shields == blue.spec.max_shields
+    assert me.kills == 1 and w.over is None
+    assert sum(t.alive for t in w.turrets_of(2)) == 2
+    # With it gone, a shot down through where it stood reaches the hull.
+    hits = shoot(w, me, w.arena.wrap(tur.pos + np.array([0.0, 300.0, 0.0])), tur.pos)
+    assert [h.target_id for h in hits] == [blue.id]
+
+
+def test_shots_at_the_flank_still_hit_the_hull():
+    w, red, blue = capital_world()
+    me = w.add_ship("ME", team=1)
+    for z in (110, -10, -190):
+        at = w.arena.wrap(blue.pos + blue.R[2] * z)
+        hits = shoot(w, me, w.arena.wrap(at + blue.R[0] * 400), at)
+        assert [h.target_id for h in hits] == [blue.id]
+
+
+def test_missiles_hit_the_part_they_are_locked_on():
+    from spacecombat.sim.weapons import Missile
+    w, red, blue = capital_world()
+    me = w.add_ship("ME", team=1)
+    tur = w.turrets_of(2)[0]
+    for target in (tur, blue):
+        for off in ((0, 130, 550), (500, 100, 0)):
+            tur.alive, tur.shields = True, tur.spec.max_shields
+            start = w.arena.wrap(target.pos + np.array(off, float) @ blue.R)
+            d = w.arena.delta(start, target.pos)
+            w.missiles.append(Missile(99, me.id, me.team, target.id, start, d / np.linalg.norm(d), 500.0))
+            hits = []
+            for _ in range(120):
+                hits += [e for e in w.step({}, DT) if isinstance(e, ev.Hit) and e.kind == "missile"]
+            assert [h.target_id for h in hits] == [target.id]
+
+
+def test_a_dead_turret_stays_silent_for_ten_minutes_then_returns():
+    w, red, blue = capital_world()
+    enemy = w.add_ship("E", team=2, pos=w.arena.wrap(red.pos + red.R[1] * 500), R=red.R)
+    dead = w.turrets_of(1)[0]
+    w.damage(dead, 1e6, enemy.id, dead.pos, "missile", [])
+    pos = dead.pos.copy()
+    fired = set()
+    for _ in range(120):
+        fired |= {e.ship_id for e in w.step({}, DT) if isinstance(e, ev.LaserFired)}
+    assert dead.id not in fired and fired
+    w.remove_ship(enemy.id)
+    waited = 2.0
+    while not dead.alive and waited < 700:
+        w.step({}, 0.5)
+        waited += 0.5
+    assert abs(waited - 600) < 2
+    assert dead.shields == dead.spec.max_shields and np.allclose(dead.pos, pos)

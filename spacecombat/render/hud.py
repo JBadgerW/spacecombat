@@ -60,7 +60,7 @@ class Hud:
             if isinstance(e, Hit):
                 victim = ships.get(e.target_id)
                 me = ships.get(player_id)
-                if (victim is not None and victim.is_capital and me is not None and me.team
+                if (victim is not None and (victim.is_capital or victim.is_turret) and me is not None and me.team
                         and victim.team == me.team and self.clock - self.carrier_alert > 15):
                     self.carrier_alert = self.clock
                     self.toast("YOUR CARRIER IS UNDER ATTACK", 3.0)
@@ -72,7 +72,7 @@ class Hud:
                 victim = ships.get(e.victim_id)
                 killer = ships.get(e.killer_id)
                 vn = victim.name if victim else "?"
-                if victim is not None and victim.is_gun and not (killer and killer.is_fighter):
+                if victim is not None and (victim.is_gun or victim.is_turret) and not (killer and killer.is_fighter):
                     pass                                    # not news
                 elif killer and killer is not victim:
                     verb = "rammed" if e.kind == "ram" else "destroyed"
@@ -448,6 +448,8 @@ class Hud:
                 col = scale(col, 0.45)
             if ship.is_gun and not near:
                 continue                              # guns: only the ones close by
+            if ship.is_turret and ship.id != player.target_id:
+                continue                              # the carrier's bar is there already
             if ship.is_capital:                       # a bar: the big ship
                 pygame.draw.rect(surf, col, (bx - 5, by - 2, 11, 5))
                 if ship.id == player.target_id:

@@ -50,7 +50,8 @@ class LaserBank:
         self.life, self.owner, self.team = self.life[mask], self.owner[mask], self.team[mask]
 
     def step(self, dt: float, arena: Arena, ships, hit_radius: float = LASER.hit_radius,
-             spheres=None, blocker=None, blocked: list | None = None) -> list[tuple[int, object, np.ndarray]]:
+             spheres=None, blocker=None, blocked: list | None = None,
+             redirect=None) -> list[tuple[int, object, np.ndarray]]:
         """Move every bolt; return hits as (owner_id, ship, hit_position).
 
         Bolts never hit their owner, and never hit teammates (team != 0).
@@ -60,6 +61,8 @@ class LaserBank:
         `blocker(starts, moves)` -> (hit (n,), t (n,)) finds obstacles (the
         ground, structures): a bolt that reaches one before any ship stops
         there, and its position is added to `blocked`.
+        `redirect(ship, pos, vel)` -> (ship, pos) may pass a hit on to
+        something mounted on the ship (a capital ship's turrets).
         """
         n = len(self)
         if n == 0:
@@ -112,7 +115,10 @@ class LaserBank:
         hits = []
         for k in np.nonzero(best_ship >= 0)[0]:
             hp = arena.wrap(self.pos[k] + moves[k] * best_t[k])
-            hits.append((int(self.owner[k]), ship_list[best_ship[k]], hp))
+            ship = ship_list[best_ship[k]]
+            if redirect is not None:
+                ship, hp = redirect(ship, hp, self.vel[k])
+            hits.append((int(self.owner[k]), ship, hp))
 
         self.pos = arena.wrap(self.pos + moves)
         self.life -= dt

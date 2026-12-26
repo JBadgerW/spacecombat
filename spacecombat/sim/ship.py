@@ -56,7 +56,7 @@ class Ship:
     ang_vel: np.ndarray = field(default_factory=lambda: np.zeros(3))  # pitch, yaw, roll rates
     sector: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=int))
     aim_assist: float = 0.0        # radians; the pilot's preference (bots use 0)
-    kind: str = "fighter"          # "fighter", "capital" (capital.py) or "gun" (terrain.py)
+    kind: str = "fighter"          # "fighter", "capital" or "turret" (capital.py), or "gun" (terrain.py)
 
     # Combat state
     alive: bool = True
@@ -78,7 +78,6 @@ class Ship:
     missile_held: bool = False     # for edge-detecting the missile button
     lock_progress: float = 0.0     # 0..1; 1 = locked on target_id
     incoming: int = 0              # missiles currently homing on this ship
-    turret_cd: list = field(default_factory=list)   # capital ships: per-turret cooldowns
     rapid: float = 0.0             # seconds of rapid fire left (power-up)
 
     def __post_init__(self):
@@ -100,7 +99,13 @@ class Ship:
 
     @property
     def is_gun(self) -> bool:
+        """A ground gun."""
         return self.kind == "gun"
+
+    @property
+    def is_turret(self) -> bool:
+        """One of a capital ship's turrets."""
+        return self.kind == "turret"
 
     @property
     def speed(self) -> float:

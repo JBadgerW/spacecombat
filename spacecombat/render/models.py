@@ -86,7 +86,8 @@ PALETTE = [
 
 def _capital() -> Model:
     """The capital ship (carrier): about 520 long. A tapered hexagonal hull,
-    a bridge tower aft, an engine block, and four turrets (two above, two below)."""
+    a bridge tower aft and an engine block. Its turrets are ships of their own
+    (drawn with the GUN model), so they can be destroyed one by one."""
     verts, edges = [], []
 
     def add(*pts):
@@ -126,15 +127,6 @@ def _capital() -> Model:
     for x in (-22, 0, 22):
         n = add((x - 7, 7, -263), (x + 7, 7, -263), (x + 7, -7, -263), (x - 7, -7, -263))
         loop(n)
-    # Turrets: a small pyramid with a barrel pointing forward.
-    from ..sim.capital import CapitalSpec
-    for (x, y, z) in CapitalSpec().turrets:
-        sgn = 1 if y > 0 else -1
-        t = add((x - 9, y - sgn * 4, z - 9), (x + 9, y - sgn * 4, z - 9), (x + 9, y - sgn * 4, z + 9),
-                (x - 9, y - sgn * 4, z + 9), (x, y + sgn * 6, z), (x, y + sgn * 6, z + 24))
-        loop(t[:4])
-        edges.extend((t[k], t[4]) for k in range(4))
-        edges.append((t[4], t[5]))
     return Model.build("capital", verts, edges)
 
 
@@ -186,7 +178,7 @@ def structure_model(half, kind: int) -> Model:
 
 
 def _gun() -> Model:
-    """A ground gun: a squat base, a domed turret and a barrel pointing forward.
+    """A ground gun or carrier turret: a squat base, a domed turret and a barrel pointing forward.
     The ship's position is the centre of the turret, 13 above its footing."""
     b, base_y = 17.0, -13.0
     verts = [(x, base_y, z) for x, z in ((-b, -b), (b, -b), (b, b), (-b, b))]

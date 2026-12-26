@@ -1,7 +1,7 @@
 """Match rules: free-for-all or teams, first to the score limit, optional time limit.
 
 The score is kills: a point for each pilot you shoot down and each ground gun
-you destroy."""
+or carrier turret you destroy."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -41,7 +41,7 @@ class MatchOver:
 
 
 def fighters(world) -> list:
-    """The pilots' ships (not capital ships or ground guns)."""
+    """The pilots' ships (not capital ships, turrets or ground guns)."""
     return [s for s in world.ships.values() if s.is_fighter]
 
 

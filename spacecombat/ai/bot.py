@@ -163,6 +163,8 @@ class CombatBot:
     def _threat(self, world, ship):
         """An enemy close behind with its nose on us, if any."""
         for e in world.enemies_of(ship):
+            if e.is_turret:
+                continue                             # it always faces us, but it isn't on our tail
             rel = world.arena.delta(e.pos, ship.pos)
             d = float(np.linalg.norm(rel))
             if 1e-6 < d < TAIL_RANGE and float(rel @ e.forward) / d > math.cos(TAIL_CONE):
@@ -175,6 +177,8 @@ class CombatBot:
             return None
         attacker = world.ships.get(ship.last_attacker)
         if attacker in enemies and ship.since_hit < 2.5:
+            if attacker.is_turret:                   # go for the ship, not its guns
+                return world.capital_of(attacker.team)
             return attacker
         current = world.ships.get(self.target_id)
 
@@ -188,6 +192,8 @@ class CombatBot:
             c = dist[k] * (1.6 - 0.6 * ahead[k])     # prefer targets in front
             if e.is_capital:
                 c *= 0.5 if self.raider else 3.0
+            elif e.is_turret:
+                c *= 0.75 if self.raider else 3.0    # now and then, on the way in
             elif e.is_gun:
                 c *= 0.9 if self.raider else 1.8     # pilots first, mostly
             if hidden[k]:
@@ -353,8 +359,8 @@ class CombatBot:
         else:
             throttle = -1.0
 
-        # Strafing runs on a capital ship or a gun: pull out before getting too close.
-        if target is not None and target.is_capital and dist < 420:
+        # Strafing runs on a capital ship, its turrets or a gun: pull out before getting too close.
+        if target is not None and (target.is_capital or target.is_turret) and dist < 420:
             self.extending = EXTEND_TIME * float(self.rng.uniform(0.6, 1.0))
         elif target is not None and target.is_gun and dist < 260:
             self.extending = EXTEND_TIME * float(self.rng.uniform(0.5, 0.8))

@@ -362,7 +362,7 @@ class Game:
     def interp(self, ship, alpha: float):
         """Position/orientation between the last two sim ticks, wrap-aware."""
         if not ship.is_fighter:
-            return ship.pos, ship.R                          # guns and carriers stay put
+            return ship.pos, ship.R                          # guns, turrets and carriers stay put
         arena = self.world.arena
         pos = arena.wrap(ship.prev_pos + arena.delta(ship.prev_pos, ship.pos) * alpha)
         return pos, lerp_rotation(ship.prev_R, ship.R, alpha)
@@ -411,7 +411,7 @@ class Game:
                 continue                                     # spawn shield blink
             pos, R = poses[ship.id]
             color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
-            model = CAPITAL if ship.is_capital else GUN if ship.is_gun else DART
+            model = CAPITAL if ship.is_capital else DART if ship.is_fighter else GUN
             self.wire.draw_model(surf, model, pos, R, color)
         self.draw_powerups(surf)
         self.draw_lasers(surf, alpha)
