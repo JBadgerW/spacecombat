@@ -151,6 +151,9 @@ half the base away from the other one.
 
 - **Destroy the enemy carrier to win**, whatever the score. The score limit
   still applies too, so set it to NONE for a pure carrier battle.
+- When a carrier goes down, everyone sees the final shot and the explosion
+  again in slow motion from outside, before the results appear. Esc (or
+  gamepad Start) skips it.
 - Its hull has 1,250 points and is armoured: a laser bolt does only 3 damage,
   a missile its full 45. Missiles are your anti-ship weapon.
 - Three turrets along its back shoot at enemy fighters within about 1,100

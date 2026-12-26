@@ -73,6 +73,13 @@ class AudioDirector:
             self._play("blip")
         self._last_target = player.target_id
 
+    def explosion(self) -> None:
+        self._play("explosion", 1.0)
+
+    def finale_blast(self) -> None:
+        """A carrier breaking up in the slow-motion replay."""
+        self._play("big_explosion", 1.0)
+
     def update(self, dt: float, player, pull_up: bool = False) -> None:
         """Repeating cues: lock-on beeps/tone, the incoming-missile alarm and
         the terrain warning (pull_up: the ground or a structure is coming)."""

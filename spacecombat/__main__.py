@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import gc
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pygame
@@ -29,10 +30,11 @@ from .input.controls import ControlState
 from .math3d import attitude, bank_of, heading_climb, lerp_rotation, look_rotation
 from .render.camera import Camera
 from .render.effects import Effects
+from .render.finale import CHAIN_TIME, Finale, Recorder, carrier_killed
 from .render import vecfont
 from .render.glow import Glow
 from .render.grid import GroundGrid
-from .render.hud import Hud, pull_up
+from .render.hud import DANGER, HUD_DIM, Hud, pull_up
 from .render.models import CAPITAL, DART, GUN, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS
 from .render.structures import StructureSet
 from .render.starfield import SkyStars
@@ -49,7 +51,8 @@ DEMO_SETUP = MatchSetup(mode=FFA, bots=6, difficulty="normal", score_limit=0)
 CHASE_BACK, CHASE_UP = 175.0, 30.0      # chase camera offset behind/above the ship
 CAMERA_BANK = 0.4                       # the view banks this much of the ship's bank
 
-TITLE, PLAYING, OVER = "title", "playing", "over"
+# FINALE: the slow-motion replay between a carrier's destruction and the match-over menu.
+TITLE, PLAYING, FINALE, OVER = "title", "playing", "finale", "over"
 
 
 class Game:
@@ -139,6 +142,9 @@ class Game:
         self.sky = SkyStars()
         self.pending_events: list = []
         self._structures_of = None
+        self.recorder = Recorder()
+        self.finale: Finale | None = None
+        self._over: MatchOver | None = None      # the result, until the menu shows it
         self.grid = GroundGrid(arena.size)
         self.hud.feed.clear()
         self.hud.killed_by = ""
@@ -239,6 +245,17 @@ class Game:
         self.input.mouse.capture(True)
 
     def end_match(self, over: MatchOver) -> None:
+        """The match has ended: show the result, after a replay if a carrier went down."""
+        self._over = over
+        if carrier_killed(self.pending_events, self.world) is not None:
+            self.state = FINALE                      # render() starts it with this frame's events
+            self.paused = False
+            self.menus.close_all()
+        else:
+            self.show_result()
+
+    def show_result(self) -> None:
+        over = self._over
         self.state = OVER
         self.input.mouse.capture(False)
         p = self.player
@@ -309,8 +326,11 @@ class Game:
                 self.menus.handle_event(e)
             elif e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_ESCAPE:
-                    self.open_pause_menu()
-                elif e.key == pygame.K_p and self.net is None:
+                    if self.state == FINALE:
+                        self.show_result()
+                    else:
+                        self.open_pause_menu()
+                elif e.key == pygame.K_p and self.net is None and self.state == PLAYING:
                     self.paused = not self.paused
                 elif e.key == pygame.K_F3:
                     self.debug = not self.debug
@@ -380,6 +400,15 @@ class Game:
             self.view_id = next(iter(world.ships))
         viewer = world.ships[self.view_id]
         events, self.pending_events = self.pending_events, []
+        if world.rules.capitals and self.finale is None and self.state in (PLAYING, FINALE):
+            poses = {sid: self.interp(ship, alpha) for sid, ship in world.ships.items()}
+            self.recorder.add(min(self.frame_dt, DT * MAX_STEPS_PER_FRAME) if self.sim_running() or
+                              self.state == FINALE else 0.0, world, poses, DT * (1.0 - alpha), events)
+            if self.state == FINALE:
+                self.finale = Finale(self.recorder.frames, carrier_killed(events, world), world)
+        if self.finale is not None:
+            self.render_finale(surf)
+            return
         self.effects.handle(events, world.ships)
         self.hud.handle(events, world, self.player.id if self.player else 0)
         self.audio.handle(events, world, viewer)
@@ -433,9 +462,41 @@ class Game:
         if self.paused and not self.menus.open:
             w, h = surf.get_size()
             self.hud.text(surf, "PAUSED", (w // 2, h // 3), big=True, center=True)
+        self.present(surf)
+
+    def present(self, surf) -> None:
         self.menus.draw(surf)
         self.glow.apply(surf)
         pygame.display.flip()
+
+    def render_finale(self, surf) -> None:
+        """The carrier's end in slow motion. It keeps playing behind the match-over menu."""
+        fin = self.finale
+        stage = fin.stage
+        events = fin.update(min(self.frame_dt, 0.1))
+        self.camera.set_view(*fin.view())
+        # Heard from the camera; id -1 so nobody's hits sound like our own.
+        ear = SimpleNamespace(id=-1, pos=self.camera.pos, R=self.camera.R, alive=False, target_id=0)
+        self.audio.handle(events, self.world, ear)
+        if fin.stage > stage:                        # (the first blast is the Killed event's sound)
+            if fin.broken:
+                self.audio.finale_blast()
+            elif stage > 0:
+                self.audio.explosion()
+        self.sky.draw(surf, self.camera)
+        self.grid.draw(surf, self.camera)
+        self.wire.lines_drawn = 0
+        self.draw_structures(surf)
+        fin.draw(surf, self.wire, self.draw_bolts)
+        if self.state == FINALE:
+            w, h = surf.get_size()
+            if fin.since_blast > CHAIN_TIME + 0.4:
+                self.hud.text(surf, fin.title, (w // 2, int(h * 0.12)), DANGER, big=True, center=True)
+                self.hud.text(surf, fin.credit, (w // 2, int(h * 0.12) + 34), center=True)
+            self.hud.text(surf, "ESC: SKIP", (w - 20, h - 30), HUD_DIM, right=True)
+            if fin.done:
+                self.show_result()
+        self.present(surf)
 
     def draw_structures(self, surf):
         terrain = self.world.terrain
@@ -461,11 +522,14 @@ class Game:
             return
         # Bolts move ~45 units a tick, so draw them where they are between ticks.
         pos = self.world.arena.wrap(lz.pos - lz.vel * DT * (1.0 - alpha))
-        speed = np.linalg.norm(lz.vel, axis=1, keepdims=True)
-        half = lz.vel / speed * (self.world.tuning.laser.length / 2)
+        self.draw_bolts(surf, pos, lz.vel, lz.owner.tolist())
+
+    def draw_bolts(self, surf, pos, vel, owners: list) -> None:
+        speed = np.linalg.norm(vel, axis=1, keepdims=True)
+        half = vel / speed * (self.world.tuning.laser.length / 2)
         centers = self.world.arena.wrap(pos - half)
         colors = [tuple(min(255, c + 90) for c in PALETTE[self.world.ships[o].color])
-                  if o in self.world.ships else (255, 255, 255) for o in lz.owner.tolist()]
+                  if o in self.world.ships else (255, 255, 255) for o in owners]
         self.wire.draw_segments(surf, centers, half, colors)
 
     def draw_missiles(self, surf, alpha: float):
@@ -492,7 +556,10 @@ class Game:
         if self.menus.open:
             self.menus.update(dt)
         elif "start" in self.input.nav_events(dt):
-            self.open_pause_menu()
+            if self.state == FINALE:
+                self.show_result()
+            else:
+                self.open_pause_menu()
         if self.sim_running():
             self.acc += min(dt, DT * MAX_STEPS_PER_FRAME)
             while self.acc >= DT and self.running:

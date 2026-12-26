@@ -13,6 +13,7 @@ from .models import CAPITAL, DART, PALETTE
 from .wire import WireRenderer
 
 WHITE = (255, 255, 255)
+CAPITAL_BLASTS = (-220.0, -110.0, 0.0, 110.0, 220.0)    # explosions along a capital ship's hull
 
 
 def _rotate(v: np.ndarray, axis: np.ndarray, angle: np.ndarray) -> np.ndarray:
@@ -93,13 +94,21 @@ class Effects:
                 self.sparks(e.pos, 10 if isinstance(e, MissileGone) else 5)
 
     def explode_capital(self, pos, R, color) -> None:
-        """A capital ship breaking up: its hull flies apart, with blasts along its length."""
-        pos = np.asarray(pos, float)
-        self.explode(pos, R, np.zeros(3), color, model=CAPITAL, spread=(20, 90), life=(4.0, 7.0))
-        for z in np.linspace(-220, 220, 6):
-            p = self.arena.wrap(pos + R[2] * z + self.rng.normal(size=3) * 25)
-            self.explode(p, R, np.zeros(3), color)
-            self.rings.append([p, 0.0, 1.6, color])
+        """A capital ship going up all at once (the finale stages it instead)."""
+        self.break_up(pos, R, color)
+        for z in CAPITAL_BLASTS:
+            self.hull_blast(pos, R, color, z)
+
+    def break_up(self, pos, R, color) -> None:
+        """A capital ship's hull flies apart."""
+        self.explode(np.asarray(pos, float), R, np.zeros(3), color, model=CAPITAL,
+                     spread=(20, 90), life=(4.0, 7.0))
+
+    def hull_blast(self, pos, R, color, z: float) -> None:
+        """One explosion on a capital ship's hull, z along its length."""
+        p = self.arena.wrap(np.asarray(pos, float) + R[2] * z + self.rng.normal(size=3) * 25)
+        self.explode(p, R, np.zeros(3), color)
+        self.rings.append([p, 0.0, 1.6, color])
 
     def explode(self, pos, R, vel, color, model=DART, spread=(40, 160), life=(1.8, 3.2)) -> None:
         """Break the ship's wireframe into tumbling segments plus a white burst."""

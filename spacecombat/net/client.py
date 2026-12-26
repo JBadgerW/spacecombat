@@ -27,7 +27,7 @@ from ..input.controls import ControlState
 from ..math3d import lerp_rotation
 from ..sim.events import Hit, LaserFired
 from ..sim.terrain import Terrain
-from ..sim.rules import MatchRules
+from ..sim.rules import MatchOver, MatchRules
 from ..sim.tuning import Tuning
 from ..sim.world import DT, World
 from . import protocol as P
@@ -256,7 +256,12 @@ class ClientSession:
         newest = self.snaps[-1][0]
         target = newest - INTERP_DELAY
         self.render_time += dt
-        if abs(self.render_time - target) > 0.25:
+        if any(isinstance(e, MatchOver) for _, e in self.queued) or self.world.over:
+            # The host's clock has stopped for good, so there's no newer snapshot
+            # to stay behind: run on to the very end. (Event times are rounded
+            # to a millisecond, hence the margin.)
+            self.render_time = min(max(self.render_time, target), newest + 0.001)
+        elif abs(self.render_time - target) > 0.25:
             self.render_time = target
         else:
             self.render_time += (target - self.render_time) * 0.1
@@ -276,6 +281,8 @@ class ClientSession:
                 w.lasers.add(w.arena.wrap(e.pos + e.vel * age), e.vel, e.ship_id,
                              w.ships[e.ship_id].team if e.ship_id in w.ships else 0,
                              max(0.01, w.tuning.laser.life - age))
+            elif isinstance(e, MatchOver):
+                w.over = e
             elif isinstance(e, Hit) and e.kind == "laser":
                 self._remove_bolt_near(e.attacker_id, e.pos)
             out.append(e)

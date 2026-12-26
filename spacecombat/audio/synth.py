@@ -77,6 +77,11 @@ def make_waves(seed: int = 9) -> dict[str, np.ndarray]:
     # Power-up: quick bright upward chirp, two notes.
     s = np.concatenate([_sweep(660, 990, 0.07, "square"), _sweep(990, 1760, 0.10, "sine")])
     w["pickup"] = s * _env(len(s), 0.02, 0.9) * 0.4
+    # A carrier going up in slow motion: like the explosion, but
+    # much longer and deeper.
+    n = int(RATE * 4.0)
+    s = _noise(n, rng, 90) * 0.9 + _sweep(70, 22, 4.0, "sine") * 0.6
+    w["big_explosion"] = s * _env(n, 0.003, 2.2) * 0.9
     return w
 
 
