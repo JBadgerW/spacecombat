@@ -72,6 +72,8 @@ class World:
                 self.tuning.capital.turret_ship_spec() if kind == "turret" else
                 self.tuning.guns.ship_spec() if kind == "gun" else self.tuning.ship)
         ship = Ship(id=ship_id, name=name, team=team, color=color, spec=spec, kind=kind)
+        if kind == "turret":
+            ship.missiles = self.tuning.capital.turret_missiles
         spawn_pos, spawn_R = self._spawn_pose(ship)
         ship.pos = spawn_pos if pos is None else np.asarray(pos, float)
         ship.R = spawn_R if R is None else np.asarray(R, float)
@@ -397,8 +399,9 @@ class World:
         ship.ang_vel[:] = 0.0
         ship.fire_cooldown = 0.0
         ship.target_id = 0
-        ship.missiles = self.tuning.missile.carried
+        ship.missiles = self.tuning.capital.turret_missiles if ship.is_turret else self.tuning.missile.carried
         ship.missile_cooldown = 0.0
+        ship.reload_timer = 0.0
         ship.lock_progress = 0.0
         ship.rapid = 0.0
         ship.snap()
@@ -602,20 +605,60 @@ class World:
             events.append(over)
         return events
 
-    def _turret(self, tur: Ship, dt: float, events: list) -> None:
-        """A capital ship's turret turns to the nearest enemy fighter it can see and fires."""
-        spec = self.tuning.capital
-        tur.fire_cooldown -= dt
-        if tur.fire_cooldown > 0:
-            return
-        best, best_d = None, spec.turret_range
+    def _turret_sees(self, tur: Ship, reach: float, least: float = 0.0) -> tuple | None:
+        """(ship, offset) of the nearest enemy fighter a turret can see, `least` to `reach` away."""
+        best, best_d = None, reach
         for e in self.enemies_of(tur):
             if not e.is_fighter:
                 continue
             rel = self.arena.delta(tur.pos, e.pos)
             d = float(np.linalg.norm(rel))
-            if d < best_d and rel[1] > -0.15 * d and self.line_clear(tur.pos, e.pos):
+            if least <= d < best_d and rel[1] > -0.15 * d and self.line_clear(tur.pos, e.pos):
                 best, best_d = (e, rel), d           # (the hull blocks shots at anything lower)
+        return best
+
+    def _turret_missile(self, tur: Ship, dt: float, events: list) -> None:
+        """A turret locks on to a pilot it keeps in sight, then launches a missile."""
+        spec = self.tuning.capital
+        if tur.reload_timer > 0:
+            tur.reload_timer -= dt
+            if tur.reload_timer <= 0:
+                tur.reload_timer = 0.0
+                tur.missiles = spec.turret_missiles
+        tur.missile_cooldown -= dt
+        if tur.missile_cooldown > 0 or tur.missiles <= 0:
+            return
+        look = 0.25                                  # seconds between looks
+        tur.missile_cooldown = look
+        seen = self._turret_sees(tur, spec.turret_missile_range, spec.turret_missile_min)
+        if seen is None or seen[0].invulnerable > 0:
+            tur.target_id, tur.lock_progress = 0, 0.0
+            return
+        e, rel = seen
+        if e.id != tur.target_id:
+            tur.target_id, tur.lock_progress = e.id, 0.0
+        tur.lock_progress = min(1.0, tur.lock_progress + look / max(spec.turret_lock_time, look))
+        if tur.lock_progress < 1.0 or e.incoming:    # one missile at a time per pilot
+            return
+        self.missiles.append(Missile(self._next_missile, tur.id, tur.team, e.id, tur.pos.copy(),
+                                     rel / float(np.linalg.norm(rel)), self.tuning.missile.launch_boost))
+        self._next_missile += 1
+        e.incoming += 1
+        tur.missiles -= 1
+        tur.lock_progress = 0.0
+        tur.missile_cooldown = spec.turret_missile_cooldown
+        if tur.reload_timer <= 0:
+            tur.reload_timer = spec.turret_reload
+        events.append(MissileFired(tur.id, e.id, tur.pos.copy()))
+
+    def _turret(self, tur: Ship, dt: float, events: list) -> None:
+        """A capital ship's turret turns to the nearest enemy fighter it can see and fires."""
+        spec = self.tuning.capital
+        self._turret_missile(tur, dt, events)
+        tur.fire_cooldown -= dt
+        if tur.fire_cooldown > 0:
+            return
+        best = self._turret_sees(tur, spec.turret_range)
         if best is None:
             tur.fire_cooldown = 0.2
             return

@@ -1,3 +1,5 @@
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -185,10 +187,10 @@ def test_shots_aimed_at_a_turret_destroy_it_and_spare_the_hull(k, side, up, fwd)
     me = w.add_ship("ME", team=1)
     tur = w.turrets_of(2)[k]
     start = w.arena.wrap(tur.pos + np.array([side, up, fwd]) @ blue.R)
-    hits = shoot(w, me, start, tur.pos, 7)
+    hits = shoot(w, me, start, tur.pos, 14)
     assert tur.alive
     hits += shoot(w, me, start, tur.pos)
-    assert [h.target_id for h in hits] == [tur.id] * 8
+    assert [h.target_id for h in hits] == [tur.id] * 15
     assert not tur.alive and blue.shields == blue.spec.max_shields
     assert me.kills == 1 and w.over is None
     assert sum(t.alive for t in w.turrets_of(2)) == 2
@@ -223,10 +225,11 @@ def test_missiles_hit_the_part_they_are_locked_on():
             assert [h.target_id for h in hits] == [target.id]
 
 
-def test_two_missiles_destroy_a_turret():
+def test_four_missiles_destroy_a_turret():
     w, red, blue = capital_world()
     tur = w.turrets_of(2)[0]
-    w.damage(tur, w.tuning.missile.damage, 0, tur.pos, "missile", [])
+    for _ in range(3):
+        w.damage(tur, w.tuning.missile.damage, 0, tur.pos, "missile", [])
     assert tur.alive
     w.damage(tur, w.tuning.missile.damage, 0, tur.pos, "missile", [])
     assert not tur.alive
@@ -249,3 +252,59 @@ def test_a_dead_turret_stays_silent_for_ten_minutes_then_returns():
         waited += 0.5
     assert abs(waited - 600) < 2
     assert dead.shields == dead.spec.max_shields and np.allclose(dead.pos, pos)
+
+
+def hover(w, red, dist=700):
+    """A sturdy enemy pinned in plain view of Red's turrets; returns (ship, step)."""
+    foe = w.add_ship("E", team=2)
+    foe.spec = dataclasses.replace(foe.spec, min_speed=0.0, max_speed=0.0)
+    pos = w.arena.wrap(red.pos + red.R[0] * dist + np.array([0.0, 250.0, 0.0]))
+
+    def step(dt=DT):
+        foe.pos, foe.shields, foe.invulnerable, foe.alive = pos.copy(), 1e9, 0.0, True
+        return w.step({}, dt)
+    return foe, step
+
+
+def test_turrets_lock_then_fire_one_missile_at_a_time():
+    w, red, blue = capital_world()
+    foe, step = hover(w, red)
+    ids = {t.id for t in w.turrets_of(1)}
+    first, hits = None, []
+    for i in range(int(8 / DT)):
+        for e in step():
+            if isinstance(e, ev.MissileFired):
+                assert e.ship_id in ids and e.target_id == foe.id
+                first = first or i * DT
+            if isinstance(e, ev.Hit) and e.kind == "missile":
+                hits.append(e)
+        assert len(w.missiles) <= 1
+    assert 1.5 < first < 2.5
+    assert hits and hits[0].target_id == foe.id and hits[0].damage == w.tuning.missile.damage
+
+
+def test_turret_missiles_need_a_pilot_in_range():
+    for dist in (100, 1700):
+        w, red, blue = capital_world()
+        foe, step = hover(w, red, dist)
+        assert not any(isinstance(e, ev.MissileFired) for _ in range(300) for e in step())
+
+
+def test_turrets_carry_four_missiles_and_reload_after_five_minutes():
+    w, red, blue = capital_world()
+    tur, *others = w.turrets_of(1)
+    for t in others:
+        w.damage(t, 1e6, 0, t.pos, "laser", [])
+    foe, step = hover(w, red)
+    fired = []
+    while w.time < 312:
+        n = tur.missiles
+        step(1 / 30)
+        if tur.missiles < n:
+            fired.append(w.time)
+    assert len(fired) == 5 and fired[3] < 60            # four, then a long wait
+    assert 299 < fired[4] - fired[0] < 304
+    # A rebuilt turret comes back with a full load.
+    w.damage(tur, 1e6, 0, tur.pos, "laser", [])
+    w.respawn(tur, [])
+    assert tur.missiles == 4 and tur.reload_timer == 0
