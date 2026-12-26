@@ -61,3 +61,26 @@ def test_bots_get_no_aim_assist_and_players_get_their_setting():
     w, p, bots = build_match(MatchSetup(bots=2), "ME", seed=1, aim_assist=AIM_ASSIST["high"])
     assert p.aim_assist == AIM_ASSIST["high"]
     assert all(w.ships[b.ship_id].aim_assist == 0 for b in bots)
+
+
+def test_aim_assist_halves_from_slowest_to_fastest():
+    import dataclasses
+    import math
+
+    import numpy as np
+
+    from spacecombat.math3d import IDENTITY
+    from spacecombat.sim.world import World
+
+    def bends(throttle, fraction):
+        """Is a shot this fraction of the assist cone off the target steered onto it?"""
+        w = World(seed=1)
+        me = w.add_ship("ME", pos=[1000, 300, 1000], R=IDENTITY)
+        me.aim_assist, me.throttle = 0.09, throttle
+        a = 0.09 * fraction
+        foe = w.add_ship("FOE", pos=me.pos + 600 * np.array([math.sin(a), 0, math.cos(a)]), R=IDENTITY)
+        foe.spec = dataclasses.replace(foe.spec, min_speed=0.0, max_speed=0.0)
+        return not np.allclose(w._assisted_aim(me, me.pos, 2600.0), me.forward)
+
+    for throttle, cone in ((0.0, 1.0), (0.5, 0.75), (1.0, 0.5)):
+        assert bends(throttle, cone - 0.03) and not bends(throttle, cone + 0.03)

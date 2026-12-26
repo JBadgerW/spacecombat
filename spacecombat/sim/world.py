@@ -21,7 +21,7 @@ from .events import (Hit, Impact, Killed, LaserFired, MissileFired, MissileGone,
 from .powerups import KINDS, Powerup
 from .ship import Ship
 from .terrain import GUN_COLOR, GUN_TEAM, Terrain
-from .tuning import Tuning
+from .tuning import AIM_ASSIST_AT_FULL_SPEED, Tuning
 from .weapons import LaserBank, Missile, turn_toward
 
 TICK_RATE = 60
@@ -410,8 +410,10 @@ class World:
     # ---- the tick -------------------------------------------------------
     def _assisted_aim(self, ship: Ship, muzzle_pos: np.ndarray, shot_speed: float) -> np.ndarray:
         """Bolt direction: straight ahead, or onto an enemy's lead point if it is
-        within the pilot's aim-assist cone (the closest such enemy wins)."""
-        best, best_angle = ship.forward, ship.aim_assist
+        within the pilot's aim-assist cone (the closest such enemy wins). The
+        faster the ship is going, the narrower the cone."""
+        cone = ship.aim_assist * (1.0 - (1.0 - AIM_ASSIST_AT_FULL_SPEED) * ship.throttle)
+        best, best_angle = ship.forward, cone
         if ship.aim_assist <= 0:
             return best
         reach = shot_speed * self.tuning.laser.life

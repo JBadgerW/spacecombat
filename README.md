@@ -108,7 +108,9 @@ stick's throttle lever is ignored until you first move it.
   you've gone 5 seconds without a hit. Ramming does 45 damage to both ships.
 - **Aim assist** (title screen: Off / Low / High, default High): a bolt
   fired within 2.6 deg (Low) or 5 deg (High) of an enemy's lead point is
-  steered onto it. It's your preference only; bots never get it.
+  steered onto it. Those angles are for your slowest speed; they shrink
+  steadily to half at full throttle, so slow down for an easier shot. It's
+  your preference only; bots never get it.
 - When you're destroyed you respawn after 3 seconds, as far from enemies as
   possible, with 2 seconds of spawn shield (your ship blinks).
 - HUD: brackets on enemies in view; the current target gets full brackets, a

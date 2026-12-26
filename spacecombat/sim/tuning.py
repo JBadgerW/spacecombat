@@ -28,6 +28,9 @@ from .weapons import LaserSpec, MissileSpec
 # Aim assist: bolts fired this close (radians) to an enemy's lead point are
 # steered onto it. A per-player preference, not part of the shared rules.
 AIM_ASSIST = {"off": 0.0, "low": 0.045, "high": 0.09}
+# That cone is for a ship at its slowest. It narrows steadily with speed, to
+# this fraction of it at full throttle.
+AIM_ASSIST_AT_FULL_SPEED = 0.5
 
 
 SPECS = ("ship", "laser", "missile", "capital", "powerup", "terrain", "guns")
