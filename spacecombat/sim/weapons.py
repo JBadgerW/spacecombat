@@ -18,6 +18,9 @@ class LaserSpec:
                                   # wireframe is ~22 across: arcade-generous)
     cooldown: float = 0.12        # seconds between shots at the full rate (cannons alternate)
     length: float = 110.0         # how long a bolt looks on screen
+    heat_time: float = 3.0        # seconds of steady fire until the guns overheat and lock
+    cool_time: float = 5.0        # seconds to cool from full heat to none ...
+    cool_growth: float = 2.0      # ... times this for each overheat after the first (per life)
     # Cannon muzzles in ship-local coordinates (x right, y up, z forward).
     muzzles: tuple = ((-13.0, -1.0, 6.0), (13.0, -1.0, 6.0))
 

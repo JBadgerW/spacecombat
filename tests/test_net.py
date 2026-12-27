@@ -314,3 +314,21 @@ def test_discovery_lists_a_host_once_even_if_it_answers_twice():
     scan.poll()
     assert [(addr, info["name"]) for addr, info in scan.games()] == [
         (("10.1.2.3", 47800), "HOSTY"), (("10.1.2.9", 47800), "OTHER")]
+
+
+def test_gun_heat_agrees_between_client_and_host():
+    r = Rig(MatchSetup(bots=0, score_limit=0))
+    try:
+        c = r.join("guest")
+        r.client_inputs["guest"] = ControlState(fire=True)
+        ship = r.world.ships[c.own_id]
+        ship.invulnerable = 99.0
+        run(r, 90)
+        assert 0.4 < ship.heat < 0.55 and abs(c.own.heat - ship.heat) < 0.05
+        run(r, 110)
+        assert ship.overheated and c.own.overheated and c.own.overheats == 1
+        drawn = int((c.world.lasers.owner == c.own_id).sum())
+        run(r, 60)
+        assert drawn and not (c.world.lasers.owner == c.own_id).any()      # no phantom bolts while locked
+    finally:
+        r.close()

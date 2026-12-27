@@ -426,6 +426,7 @@ class World:
         ship.throttle = 0.5
         ship.ang_vel[:] = 0.0
         ship.fire_cooldown = 0.0
+        ship.reset_heat()
         ship.target_id = 0
         self._starting_loadout(ship)
         ship.missile_cooldown = 0.0
@@ -605,7 +606,9 @@ class World:
             ship.since_hit += dt
             if ship.since_hit >= ship.spec.regen_delay:
                 ship.shields = min(ship.spec.max_shields, ship.shields + ship.spec.shield_regen * dt)
-            if ctl.fire and ship.fire_cooldown <= 0:
+            # Guns between shots count as firing, so tapping the trigger is no cooler than holding it.
+            ship.update_heat(ctl.fire or ship.fire_cooldown > 0, self.tuning.laser, dt)
+            if ctl.fire and ship.fire_cooldown <= 0 and not ship.overheated:
                 self._fire(ship, events)
 
         laser = self.tuning.laser

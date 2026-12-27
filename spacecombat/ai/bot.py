@@ -38,6 +38,10 @@ from ..math3d import heading_climb, wrap_angle
 from ..sim.aim import lead_point
 
 
+HEAT_LIMIT = 0.85       # bots stop firing when their guns get this hot ...
+HEAT_RESUME = 0.4       # ... until they've cooled to this
+
+
 @dataclass(frozen=True)
 class Difficulty:
     name: str
@@ -148,6 +152,7 @@ class CombatBot:
         self.jink = (0.0, 0.0, 0.0)
         self.trigger_time = 0.0
         self.pause = 0.0
+        self.cooling = False        # holding fire so the guns don't overheat
         self.turning = 0.0          # seconds spent in a close turning fight
         self.extending = 0.0
         self.want_missile = False
@@ -382,6 +387,9 @@ class CombatBot:
                 if self.trigger_time > sk.burst:
                     self.trigger_time = 0.0
                     self.pause = float(self.rng.uniform(0.3, 0.8))
+        # Let hot guns cool before they lock up.
+        self.cooling = ship.heat > (HEAT_RESUME if self.cooling else HEAT_LIMIT)
+        fire = fire and not self.cooling
         if running:
             throttle = 1.0
         missile, self.want_missile = self.want_missile, False

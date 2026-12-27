@@ -36,7 +36,7 @@ class CapitalSpec:
     turret_damage: float = 6.0
     turret_error: float = 0.05       # radians of aiming scatter
     turret_bolt_speed: float = 2200.0
-    turret_hp: float = 176.0         # fifteen laser hits (12 each), or four missiles (45 each)
+    turret_hp: float = 264.0         # 22 laser hits (12 each), or six missiles (45 each)
     # Turret missiles: the same missile pilots carry, one in the air per target.
     turret_missiles: int = 4         # each turret's full load
     turret_reload: float = 300.0     # back to a full load this long after the first one is fired
@@ -45,7 +45,7 @@ class CapitalSpec:
     turret_lock_time: float = 2.0    # seconds it must track the same pilot before launching
     turret_missile_cooldown: float = 8.0
     turret_radius: float = 24.0      # what shots have to hit
-    turret_rebuild: float = 600.0    # seconds after being destroyed
+    turret_rebuild: float = 120.0    # seconds after being destroyed
     # Turret centres, ship-local (x right, y up, z forward), along its back.
     # The turret's model stands 13 below its centre, on the hull.
     turrets: tuple = ((0.0, 41.0, 110.0), (0.0, 46.5, -10.0), (0.0, 51.0, -190.0))

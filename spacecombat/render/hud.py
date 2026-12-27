@@ -1,8 +1,8 @@
 """Heads-up display.
 
 Crosshair, mouse virtual stick, enemy brackets, current target with lead pip
-and off-screen arrow, see-through throttle and shield bars either side of the
-crosshair, score, kill feed, a top-down radar with your target and missiles
+and off-screen arrow, see-through throttle, shield and gun heat bars either side
+of the crosshair, score, kill feed, a top-down radar with your target and missiles
 beside it, PULL UP warning, damage flash,
 death/respawn messages.
 """
@@ -128,7 +128,7 @@ class Hud:
             radar, radar_r, box = L.radar, L.radar_r, L.readouts
 
         if player.alive:
-            self._bars(surf, player, cx, cy)
+            self._bars(surf, world, player, cx, cy)
             self._crosshair(surf, cx, cy)
             if stick is not None:
                 self._stick(surf, cx, cy, stick)
@@ -375,9 +375,9 @@ class Hud:
             put(f"RAPID {player.rapid:.0f}", x, rows[4],
                 col if player.rapid > 3 or int(self.clock * 6) % 2 else scale(col, 0.4))
 
-    def _bars(self, surf, player, cx, cy):
+    def _bars(self, surf, world, player, cx, cy):
         """Upright, see-through bars either side of the crosshair: throttle
-        (with your speed under it) on the left, shields on the right."""
+        (with your speed under it) on the left, shields and gun heat on the right."""
         frac = max(0.0, player.shields / player.spec.max_shields)
         col = HUD_GREEN if frac > 0.5 else WARN if frac > 0.25 else DANGER
         h = surf.get_height()
@@ -385,6 +385,14 @@ class Hud:
         self._bar(surf, cx - off, cy, 1, int(h * 0.24), player.throttle, HUD_GREEN,
                   "SPD", f"{player.speed:.0f}")
         self._bar(surf, cx + off, cy, -1, int(h * 0.24), frac, col, "SHLD", f"{frac * 100:.0f}%")
+        heat, value = player.heat, f"{player.heat * 100:.0f}%"
+        col = HUD_GREEN if heat < 0.5 else WARN if heat < 0.8 else DANGER
+        if player.overheated:                    # locked: count down the seconds left
+            col = DANGER
+            value = f"{math.ceil(heat * player.cool_time(world.tuning.laser))}S"
+            if (self.clock % 0.5) < 0.3:
+                self.text(surf, "GUNS OVERHEATED", (cx, cy + 118), DANGER, center=True)
+        self._bar(surf, cx + off + 70, cy, -1, int(h * 0.24), heat, col, "HEAT", value)
 
     def _bar(self, surf, x, y, inward, bh, frac, col, label, value):
         """One bar centred on (x, y), its label above and its value below.

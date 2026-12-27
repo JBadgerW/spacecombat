@@ -227,6 +227,7 @@ class ClientSession:
         for seq, ctl in self.history:
             if seq > ack:
                 ship.step(ctl, DT, self.world.arena)
+                ship.update_heat(ctl.fire, self.world.tuning.laser, DT)
         jump = float(np.linalg.norm(self.world.arena.delta(before, ship.pos)))
         if not was_alive or jump > 150:
             ship.snap()                                  # respawned: no streak
@@ -252,7 +253,8 @@ class ClientSession:
         w = self.world
         laser = w.tuning.laser
         self.fire_cooldown = max(0.0, self.fire_cooldown - DT)
-        if not ctl.fire or self.fire_cooldown > 0:
+        ship.update_heat(ctl.fire or self.fire_cooldown > 0, laser, DT)
+        if not ctl.fire or self.fire_cooldown > 0 or ship.overheated:
             return
         muzzle = np.array(laser.muzzles[self.cannon])
         self.cannon = (self.cannon + 1) % len(laser.muzzles)

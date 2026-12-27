@@ -66,6 +66,9 @@ class Ship:
     respawn_timer: float = 0.0
     fire_cooldown: float = 0.0
     cannon: int = 0                # which muzzle fires next
+    heat: float = 0.0              # gun heat, 0..1
+    overheated: bool = False       # guns locked until they're completely cool
+    overheats: int = 0             # times the guns have overheated this life
     target_id: int = 0             # 0 = no target
     cycle_held: bool = False       # for edge-detecting the next-target button
     last_attacker: int = 0
@@ -122,6 +125,26 @@ class Ship:
     @property
     def velocity(self) -> np.ndarray:
         return self.R[2] * self.speed
+
+    def reset_heat(self) -> None:
+        self.heat, self.overheated, self.overheats = 0.0, False, 0
+
+    def cool_time(self, laser) -> float:
+        """Seconds the guns take to cool from full heat: longer after every overheat."""
+        return laser.cool_time * laser.cool_growth ** max(0, self.overheats - 1)
+
+    def update_heat(self, firing: bool, laser, dt: float) -> None:
+        """Warm the guns while they fire and cool them otherwise. At full heat
+        they lock, and stay locked until there's no heat left."""
+        if firing and not self.overheated:
+            self.heat += dt / max(laser.heat_time, 1e-6)
+            if self.heat >= 1.0 - 1e-6:
+                self.heat, self.overheated = 1.0, True
+                self.overheats += 1
+        else:
+            self.heat -= dt / max(self.cool_time(laser), 1e-6)
+            if self.heat <= 1e-6:
+                self.heat, self.overheated = 0.0, False
 
     def step(self, ctl: ControlState, dt: float, arena: Arena) -> None:
         s = self.spec

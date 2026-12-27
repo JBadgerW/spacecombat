@@ -106,6 +106,11 @@ stick's throttle lever is ignored until you first move it.
   1,700. A bolt counts as a hit within 30 units of a ship (a little more
   generous than the wireframe). Shields: 100; they recharge at 6/second once
   you've gone 5 seconds without a hit. Ramming does 45 damage to both ships.
+- **Gun heat:** 3 seconds of steady fire overheats the guns, whatever their
+  fire rate. They then lock until they're completely cool. Cooling from full
+  takes 5 seconds, and each further overheat doubles that (10, 20, 40...)
+  until you're destroyed. Let go before the HEAT bar fills and they never
+  lock. Bots' guns heat up too, but they hold their fire in time.
 - **Aim assist** (title screen: Off / Low / High, default High): a bolt
   fired within 2.6 deg (Low) or 5 deg (High) of an enemy's lead point is
   steered onto it. Those angles are for your slowest speed; they shrink
@@ -117,9 +122,10 @@ stick's throttle lever is ignored until you first move it.
   diamond **lead pip** (aim there to hit a moving ship), an edge arrow when
   off screen. Next target picks the enemies nearest your
   crosshair in turn.
-- Two see-through bars flank the crosshair: throttle on the left (your speed
-  is the number under it) and shields on the right (yellow under 50%, red
-  under 25%).
+- See-through bars flank the crosshair: throttle on the left (your speed is
+  the number under it), and shields (yellow under 50%, red under 25%) and gun
+  heat on the right. While the guns are locked, the number under the heat bar
+  is the seconds until they fire again.
 - Cockpit view has a small console at the bottom centre of the screen. It
   holds the radar and, beside it, your target's name, range and shields, and
   your missiles.
@@ -160,9 +166,9 @@ half the base away from the other one.
   a missile its full 45. Missiles are your anti-ship weapon.
 - Three turrets along its back shoot at enemy fighters within about 1,100
   units. Pilots they shoot down don't count toward the score.
-- Each turret can be targeted and destroyed by itself: fifteen laser hits or
-  four missiles. **It counts as a kill**, but does no damage to the carrier's hull.
-  A destroyed turret stays out of action for 10 minutes.
+- Each turret can be targeted and destroyed by itself: 22 laser hits or
+  six missiles. **It counts as a kill**, but does no damage to the carrier's hull.
+  A destroyed turret stays out of action for 2 minutes.
 - Turrets fire homing missiles too, at pilots 350 to 1,400 units away that
   they've kept in sight for 2 seconds. Each has four, and reloads 5 minutes
   after firing the first. Only one turret missile chases a pilot at a time.

@@ -177,7 +177,7 @@ def test_carrier_hull_and_turrets():
     assert red.spec.max_shields == 1250
     for team in (1, 2):
         assert len(w.turrets_of(team)) == 3
-    assert w.tuning.capital.turret_rebuild == 600
+    assert w.tuning.capital.turret_rebuild == 120
 
 
 @pytest.mark.parametrize("side,up,fwd", [(400, 120, 0), (0, 150, 600), (0, 250, -500), (300, 200, 300)])
@@ -187,10 +187,10 @@ def test_shots_aimed_at_a_turret_destroy_it_and_spare_the_hull(k, side, up, fwd)
     me = w.add_ship("ME", team=1)
     tur = w.turrets_of(2)[k]
     start = w.arena.wrap(tur.pos + np.array([side, up, fwd]) @ blue.R)
-    hits = shoot(w, me, start, tur.pos, 14)
+    hits = shoot(w, me, start, tur.pos, 21)
     assert tur.alive
     hits += shoot(w, me, start, tur.pos)
-    assert [h.target_id for h in hits] == [tur.id] * 15
+    assert [h.target_id for h in hits] == [tur.id] * 22
     assert not tur.alive and blue.shields == blue.spec.max_shields
     assert me.kills == 1 and w.over is None
     assert sum(t.alive for t in w.turrets_of(2)) == 2
@@ -225,17 +225,17 @@ def test_missiles_hit_the_part_they_are_locked_on():
             assert [h.target_id for h in hits] == [target.id]
 
 
-def test_four_missiles_destroy_a_turret():
+def test_six_missiles_destroy_a_turret():
     w, red, blue = capital_world()
     tur = w.turrets_of(2)[0]
-    for _ in range(3):
+    for _ in range(5):
         w.damage(tur, w.tuning.missile.damage, 0, tur.pos, "missile", [])
     assert tur.alive
     w.damage(tur, w.tuning.missile.damage, 0, tur.pos, "missile", [])
     assert not tur.alive
 
 
-def test_a_dead_turret_stays_silent_for_ten_minutes_then_returns():
+def test_a_dead_turret_stays_silent_for_two_minutes_then_returns():
     w, red, blue = capital_world()
     enemy = w.add_ship("E", team=2, pos=w.arena.wrap(red.pos + red.R[1] * 500), R=red.R)
     dead = w.turrets_of(1)[0]
@@ -247,10 +247,10 @@ def test_a_dead_turret_stays_silent_for_ten_minutes_then_returns():
     assert dead.id not in fired and fired
     w.remove_ship(enemy.id)
     waited = 2.0
-    while not dead.alive and waited < 700:
+    while not dead.alive and waited < 200:
         w.step({}, 0.5)
         waited += 0.5
-    assert abs(waited - 600) < 2
+    assert abs(waited - 120) < 2
     assert dead.shields == dead.spec.max_shields and np.allclose(dead.pos, pos)
 
 
