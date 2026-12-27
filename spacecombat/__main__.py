@@ -44,7 +44,7 @@ from .sim.rules import FFA, MatchOver, TEAMS
 from .sim.tuning import AIM_ASSIST, Tuning
 from .sim.world import DT
 from .ui.menu import MenuStack
-from .ui.menus import ConnectingMenu, MatchOverMenu, PauseMenu, TitleMenu, scoreboard_lines
+from .ui.menus import ConnectingMenu, MatchOverMenu, PauseMenu, TeamMenu, TitleMenu, scoreboard_lines
 
 MAX_STEPS_PER_FRAME = 5
 DEMO_SETUP = MatchSetup(mode=FFA, bots=6, difficulty="normal", score_limit=0)
@@ -205,6 +205,11 @@ class Game:
             return
         self.menus.push(ConnectingMenu(self, self.net.address))
 
+    def choose_team(self, team: int) -> None:
+        """The player picked a side in the TeamMenu: carry on connecting."""
+        self.net.choose_team(team)
+        self.menus.pop()
+
     def _poll_net(self) -> None:
         net = self.net
         if net is None:
@@ -218,6 +223,8 @@ class Game:
         if net.status in ("rejected", "lost", "closed"):
             self.to_title(net.reason or "DISCONNECTED")
             return
+        if net.status == "choosing" and not isinstance(self.menus.screens[-1], TeamMenu):
+            self.menus.push(TeamMenu(self, lambda: net.teams))
         if net.status == "connected" and net.new_match:
             net.new_match = False
             self._enter_client_match()
@@ -631,6 +638,8 @@ def main(argv: list[str] | None = None) -> None:
     elif args.join:
         from .net.client import parse_address
         game.join(parse_address(args.join, cfg["net"]["port"]))
+        if args.autopilot and game.net is not None:
+            game.net.team = 0               # nobody there to choose one
     if args.autopilot:                  # testing aid: a bot flies "your" ship
         from .ai.bot import CombatBot
         pilots = {}

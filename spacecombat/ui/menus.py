@@ -40,6 +40,7 @@ class App:
     def to_title(self) -> None: ...
     def start_host(self, setup: MatchSetup) -> None: ...
     def join(self, address: tuple) -> None: ...
+    def choose_team(self, team: int) -> None: ...
     def play_again(self) -> None: ...
     net_mode: str          # "local", "host" or "client"
 
@@ -272,6 +273,35 @@ class ConnectingMenu(Screen):
 
     def build(self):
         self.items = [Item("CANCEL", on_select=self.app.to_title)]
+
+    def back(self):
+        self.app.to_title()
+
+
+class TeamMenu(Screen):
+    """Joining a team game: which side? `teams` is the live ClientSession.teams getter."""
+    title = "CHOOSE YOUR TEAM"
+
+    def __init__(self, app: App, teams):
+        super().__init__()
+        self.app = app
+        self.teams = teams
+
+    def lineup(self, team: int) -> str:
+        humans, bots = self.teams()[str(team)]
+        return f"{humans} PILOT{'' if humans == 1 else 'S'}  {bots} BOT{'' if bots == 1 else 'S'}"
+
+    def build(self):
+        self.items = [
+            Item(f"{TEAM_NAMES[t]} TEAM", value=lambda t=t: self.lineup(t),
+                 on_select=lambda t=t: self.app.choose_team(t),
+                 hint="Bots change sides to keep the teams even") for t in (1, 2)]
+        self.items += [
+            Item("EITHER", on_select=lambda: self.app.choose_team(0),
+                 hint="Join whichever team has fewer ships"),
+            spacer(),
+            Item("CANCEL", on_select=self.app.to_title),
+        ]
 
     def back(self):
         self.app.to_title()

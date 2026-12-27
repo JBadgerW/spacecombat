@@ -102,3 +102,41 @@ def test_pilot_name_entry(isolated_config):
         assert g.cfg["player_name"] == "ACE7"
     finally:
         pygame.quit()
+
+
+def test_joining_a_team_game_asks_for_a_team(isolated_config):
+    import time
+
+    from spacecombat.match import build_match
+    from spacecombat.net.host import HostSession
+    from spacecombat.ui.menus import TeamMenu
+    setup = MatchSetup(mode="team", bots=2, score_limit=0)
+    host = HostSession("HOSTY", port=0, discovery_port=0, bind="127.0.0.1")
+    world, me, bots = build_match(setup, "HOSTY", seed=5)
+    host.attach(world, bots, setup, me.id)
+    g = Game(config.load(), seed=1)
+
+    def pump(done):
+        for _ in range(200):
+            g._poll_net()
+            host.poll()
+            if done():
+                return True
+            time.sleep(0.002)
+        return False
+    try:
+        g.join(("127.0.0.1", host.port))
+        assert pump(lambda: isinstance(g.menus.screens[-1], TeamMenu))
+        g.render(0.0)
+        press(g, pygame.K_DOWN, pygame.K_RETURN)           # BLUE TEAM
+        assert pump(lambda: g.state == "playing")
+        assert not g.menus.open and g.player.team == 2
+        g.to_title()
+        g.join(("127.0.0.1", host.port))
+        assert pump(lambda: isinstance(g.menus.screens[-1], TeamMenu))
+        press(g, pygame.K_ESCAPE)
+        assert g.net is None and g.menus.screens[-1].title == "SPACE COMBAT"
+    finally:
+        g._close_net()
+        host.close()
+        pygame.quit()

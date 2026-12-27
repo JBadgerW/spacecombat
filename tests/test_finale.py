@@ -140,6 +140,7 @@ def test_lan_guest_gets_the_replay_at_any_frame_rate(fps):
     try:
         host.attach(world, bots, setup, me.id)
         g.join(("127.0.0.1", host.port))
+        g.net.team = 0                                     # either side: skip the question
         acc = 0.0
         for _ in range(fps * 3):
             host.poll()

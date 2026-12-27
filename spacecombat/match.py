@@ -94,10 +94,11 @@ def free_callsign(world) -> str:
     return names[int(world.rng.integers(len(names)))]
 
 
-def place_ship(world, setup: MatchSetup, name: str, avoid_team: int = 0):
-    """Add a ship on the right team with a sensible color."""
+def place_ship(world, setup: MatchSetup, name: str, avoid_team: int = 0, team: int = 0):
+    """Add a ship with a sensible color, on `team` if given (team games only),
+    otherwise on the smaller one."""
     if setup.mode == TEAMS:
-        team = smaller_team(world, avoid_team)
+        team = team or smaller_team(world, avoid_team)
         return world.add_ship(name, team=team, color=TEAM_COLORS[team])
     return world.add_ship(name, team=0, color=free_color(world))
 
@@ -113,21 +114,35 @@ def add_bot(world, bots: list, setup: MatchSetup, avoid_team: int = 0):
     return ship
 
 
-def remove_bot(world, bots: list, setup: MatchSetup) -> bool:
-    """Take one bot out (from the bigger team in team games). False if there are none."""
+def remove_bot(world, bots: list, setup: MatchSetup, team: int = 0) -> bool:
+    """Take one bot out. In team games it comes from `team`, or from the bigger
+    team if not given, when that team has one. False if there are no bots."""
     if not bots:
         return False
     choice = bots[-1]
     if setup.mode == TEAMS:
         c = team_counts(world)
-        bigger = 1 if c[1] > c[2] else 2
+        team = team or (1 if c[1] > c[2] else 2)
         for b in reversed(bots):
-            if world.ships[b.ship_id].team == bigger:
+            if world.ships[b.ship_id].team == team:
                 choice = b
                 break
     bots.remove(choice)
     world.remove_ship(choice.ship_id)
     return True
+
+
+def balance_bots(world, bots: list, setup: MatchSetup) -> None:
+    """Even out the teams by moving bots across. Humans stay where they are."""
+    if setup.mode != TEAMS:
+        return
+    while True:
+        c = team_counts(world)
+        bigger = 1 if c[1] > c[2] else 2
+        if abs(c[1] - c[2]) < 2 or not any(world.ships[b.ship_id].team == bigger for b in bots):
+            return
+        remove_bot(world, bots, setup, bigger)
+        add_bot(world, bots, setup)
 
 
 def run_headless(world, bots, seconds: float, player_inputs=None) -> list:

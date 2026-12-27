@@ -6,7 +6,9 @@ a snapshot 30 times a second (all ships and missiles, plus any events the
 client hasn't acknowledged yet).
 
 Players can join and leave at any time. A joining player takes a bot's place
-when the match is full; a leaving player's place goes back to a bot.
+when the match is full; a leaving player's place goes back to a bot. In a team
+game a joining player is asked for a team first (CHOOSE_TEAM), and bots change
+sides to keep the teams even.
 """
 from __future__ import annotations
 
@@ -17,7 +19,8 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from ..input.controls import ControlState
-from ..match import MAX_SHIPS, MatchSetup, add_bot, place_ship, remove_bot
+from ..match import MAX_SHIPS, MatchSetup, add_bot, balance_bots, place_ship, remove_bot
+from ..sim.rules import TEAMS
 from ..sim.tuning import AIM_ASSIST
 from . import protocol as P
 from .discovery import DiscoveryResponder
@@ -36,6 +39,7 @@ class RemotePlayer:
     name: str
     ship_id: int
     aim_assist: float
+    team: int = 0                                  # the team they asked for; 0 = either
     inputs: deque = field(default_factory=deque)   # (seq, ControlState)
     newest_seq: int = 0
     applied_seq: int = 0
@@ -75,7 +79,7 @@ class HostSession:
         self.host_ship_id = host_ship_id
         self.target_ships = len(world.fighters())
         for p in self.players.values():           # bring everyone into the new match
-            ship = self._seat(p.name, p.aim_assist)
+            ship = self._seat(p.name, p.aim_assist, p.team)
             p.ship_id = ship.id if ship else 0
             p.inputs.clear()
         self._log(["S", self.match_info()])
@@ -114,12 +118,22 @@ class HostSession:
                 return cand
         return name
 
-    def _seat(self, name: str, aim_assist: float):
-        """Put a human in the match, making room by removing a bot if needed."""
+    def team_lineup(self) -> dict:
+        """{team: [humans, bots]}, shown to a player choosing a team."""
+        bot_ids = {b.ship_id for b in self.bots}
+        out = {"1": [0, 0], "2": [0, 0]}
+        for s in self.world.fighters():
+            out[str(s.team)][s.id in bot_ids] += 1
+        return out
+
+    def _seat(self, name: str, aim_assist: float, team: int = 0):
+        """Put a human in the match (on `team`, if they chose one), making room
+        by removing a bot if needed."""
         w = self.world
-        if len(w.fighters()) >= MAX_SHIPS and not remove_bot(w, self.bots, self.setup):
+        if len(w.fighters()) >= MAX_SHIPS and not remove_bot(w, self.bots, self.setup, team):
             return None
-        ship = place_ship(w, self.setup, self._unique_name(name))
+        ship = place_ship(w, self.setup, self._unique_name(name), team=team)
+        balance_bots(w, self.bots, self.setup)
         ship.aim_assist = aim_assist
         return ship
 
@@ -175,12 +189,17 @@ class HostSession:
         if self.world is None or self.world.over:
             self._send(addr, P.REJECT, {"reason": "NO MATCH RUNNING, TRY AGAIN SOON"})
             return
-        assist = AIM_ASSIST.get(str(body.get("aim_assist", "off")), 0.0)
-        ship = self._seat(str(body.get("name", "PILOT")), assist)
-        if ship is None:
+        if len(self.world.fighters()) >= MAX_SHIPS and not self.bots:
             self._send(addr, P.REJECT, {"reason": "GAME FULL"})
             return
-        p = RemotePlayer(addr, self._next_token, ship.name, ship.id, assist)
+        team = body.get("team")
+        if team is None and self.setup.mode == TEAMS:
+            self._send(addr, P.CHOOSE_TEAM, {"teams": self.team_lineup()})
+            return
+        team = team if team in (1, 2) else 0
+        assist = AIM_ASSIST.get(str(body.get("aim_assist", "off")), 0.0)
+        ship = self._seat(str(body.get("name", "PILOT")), assist, team)
+        p = RemotePlayer(addr, self._next_token, ship.name, ship.id, assist, team)
         self._next_token += 1
         self.players[addr] = p
         self._log_roster()
@@ -213,6 +232,7 @@ class HostSession:
             self.world.remove_ship(p.ship_id)
             if len(self.world.fighters()) < self.target_ships:
                 add_bot(self.world, self.bots, self.setup)
+            balance_bots(self.world, self.bots, self.setup)
             self._log_roster()
 
     # ---- per tick -----------------------------------------------------------

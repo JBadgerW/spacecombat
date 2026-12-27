@@ -24,12 +24,12 @@ from ..sim import events as ev
 from ..sim.rules import MatchOver
 
 MAGIC = b"SC"
-VERSION = 5
+VERSION = 6
 GAME_PORT = 47800
 DISCOVERY_PORT = 47801
 MAX_PACKET = 65000
 
-HELLO, WELCOME, REJECT, INPUT, SNAPSHOT, BYE, DISCOVER, DISCOVER_REPLY = range(1, 9)
+HELLO, WELCOME, REJECT, INPUT, SNAPSHOT, BYE, DISCOVER, DISCOVER_REPLY, CHOOSE_TEAM = range(1, 10)
 
 
 class ProtocolError(ValueError):

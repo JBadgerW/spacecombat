@@ -218,6 +218,9 @@ lives in `spacecombat/sim/tuning.py` (the structures and guns are under
 - **Host LAN Game** sets up a match like Single Player and starts it at once.
   Bots fill the empty seats; each player who joins takes a bot's place, and a
   player who leaves is replaced by a bot again. Anyone can join mid-match.
+- **Teams:** joining a team match, you choose red, blue or either (the team with
+  fewer ships), and keep that choice for the host's next matches. Bots change
+  sides to keep the teams even; if there aren't enough bots, they can be uneven.
 - **Join LAN Game** lists the games on your network as they answer. You can
   also type an address (`192.168.1.20`, or `192.168.1.20:47900` for another
   port).

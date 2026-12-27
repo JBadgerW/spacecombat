@@ -71,13 +71,13 @@ class Rig:
             self.host._send = lambda addr, k, b: (None if k == P.SNAPSHOT and rnd.random() < drop
                                                   else real(addr, k, b))
 
-    def join(self, name):
-        c = ClientSession(("127.0.0.1", self.host.port), name)
+    def join(self, name, team=0):
+        c = ClientSession(("127.0.0.1", self.host.port), name, team=team)
         self.clients.append(c)
         for _ in range(50):
             c.poll()
             self.host.poll()
-            if c.status == "connected":
+            if c.status in ("connected", "choosing"):
                 break
             time.sleep(0.002)
         return c
@@ -199,6 +199,55 @@ def test_team_join_balances_teams():
         assert r.world.ships[c.own_id].team == 1
     finally:
         r.close()
+
+
+def sizes(world):
+    teams = [s.team for s in world.fighters()]
+    return teams.count(1), teams.count(2)
+
+
+@pytest.mark.parametrize("bots", [2, 3, 7])
+@pytest.mark.parametrize("team", [1, 2])
+def test_joining_player_gets_the_team_they_choose(bots, team):
+    r = Rig(MatchSetup(mode="team", bots=bots, score_limit=0))
+    try:
+        before = len(r.world.fighters())
+        c = r.join("guest", team=None)
+        assert c.status == "choosing" and len(r.world.fighters()) == before   # not seated yet
+        assert c.teams["1"][0] == 1 and c.teams["1"][1] + c.teams["2"][1] == bots
+        c.choose_team(team)
+        for _ in range(50):
+            c.poll()
+            r.host.poll()
+            if c.status == "connected":
+                break
+            time.sleep(0.002)
+        assert c.status == "connected"
+        assert r.world.ships[c.own_id].team == c.own.team == team
+        red, blue = sizes(r.world)
+        assert abs(red - blue) <= 1 and red + blue == min(before + 1, 8)
+        assert r.me.id in r.world.ships and r.me.team == 1          # the host never moves
+        # The choice holds for the host's next match.
+        r.world, r.me, r.bots = build_match(r.setup, "HOSTY", seed=9)
+        r.host.attach(r.world, r.bots, r.setup, r.me.id)
+        run(r, 30)
+        assert r.world.ships[c.own_id].team == c.own.team == team
+    finally:
+        r.close()
+
+
+def test_everyone_may_choose_the_same_team():
+    r = Rig(MatchSetup(mode="team", bots=2, score_limit=0))
+    try:
+        for i in range(4):
+            assert r.join(f"p{i}", team=1).status == "connected"
+        assert sizes(r.world) == (5, 2)                             # the bots all went to blue
+    finally:
+        r.close()
+
+
+def test_free_for_all_does_not_ask_for_a_team(rig):
+    assert rig.join("guest", team=None).status == "connected"
 
 
 def test_new_match_reseats_the_client(rig):

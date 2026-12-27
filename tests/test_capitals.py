@@ -124,7 +124,7 @@ def test_lan_client_sees_capital_ships():
     setup = MatchSetup(mode="team", bots=7, score_limit=0, capitals=True)
     world, me, bots = build_match(setup, "HOSTY", seed=2)
     host = HostSession("HOSTY", port=0, discovery_port=0, bind="127.0.0.1")
-    client = ClientSession(("127.0.0.1", host.port), "guest")
+    client = ClientSession(("127.0.0.1", host.port), "guest", team=0)
     try:
         host.attach(world, bots, setup, me.id)
         for _ in range(100):
