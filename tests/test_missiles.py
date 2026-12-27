@@ -13,7 +13,7 @@ LAUNCH = ControlState(missile=True)
 
 def setup(gap=1200.0, start=(1000.0, 300.0, 2000.0), target_dir=(1, 0, 0)):
     w = World(seed=3)
-    a = w.add_ship("A", pos=start, R=look_rotation([1, 0, 0]))
+    a = w.add_ship("A", pos=start, R=look_rotation([1, 0, 0]), armed=True)
     b = w.add_ship("B", pos=w.arena.wrap(np.array(start) + [gap, 0, 0]), R=look_rotation(target_dir))
     a.throttle = b.throttle = 0.0
     return w, a, b
@@ -104,13 +104,18 @@ def test_fast_early_break_usually_shakes_a_missile():
     assert sum(results) <= len(results) // 2
 
 
-def test_missiles_restock_on_respawn():
+def test_only_armed_ships_restock_on_respawn():
     w, a, b = setup()
-    a.missiles = 0
+    assert a.missiles == MISSILE.carried and a.full_rate            # armed, like a bot
+    assert b.missiles == 0 and not b.full_rate                      # a player
+    a.missiles, b.missiles, b.full_rate, b.rapid = 0, 3, True, 5.0
     w.damage(a, 999, b.id, a.pos, "laser", [])
+    w.damage(b, 999, a.id, b.pos, "laser", [])
+    w.powerups = []
     for _ in range(60 * 4):
         w.step({})
-    assert a.alive and a.missiles == MISSILE.carried
+    assert a.alive and a.missiles == MISSILE.carried and a.full_rate
+    assert b.alive and b.missiles == 0 and not b.full_rate and b.rapid == 0
 
 
 def test_turn_toward_limits_angle():

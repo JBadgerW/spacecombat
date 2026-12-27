@@ -34,16 +34,99 @@ def test_shield_powerup_recharges():
     assert me.shields == me.spec.max_shields and not w.powerups
 
 
-def test_rapid_fire_doubles_fire_rate_for_a_while():
+def count_shots(w, ship, ticks=60):
+    return sum(isinstance(e, ev.LaserFired) and e.ship_id == ship.id
+               for e in fly(w, ticks, ControlState(fire=True)))
+
+
+def test_rapid_fire_then_full_rate_until_destroyed():
     w, me = world_with("rapid")
+    w.powerups, pickup = [], w.powerups
+    assert 4 <= count_shots(w, me) <= 5            # slow guns: half the full rate
+    pickup[0].pos = w.arena.wrap(me.pos + me.forward * 60)
+    w.powerups = pickup
     fly(w, 30)
     assert me.rapid > 9
-    shots = sum(isinstance(e, ev.LaserFired) for e in fly(w, 60, ControlState(fire=True)))
-    assert shots >= 15                     # normal: 1 / 0.12 s ~ 8 a second
+    assert count_shots(w, me) >= 15
     fly(w, int(10 / DT))
     assert me.rapid == 0
-    shots = sum(isinstance(e, ev.LaserFired) for e in fly(w, 60, ControlState(fire=True)))
-    assert 7 <= shots <= 9
+    assert 7 <= count_shots(w, me) <= 9            # 1 / 0.12 s ~ 8 a second
+
+
+def kill(w, ship):
+    ship.invulnerable = 0
+    w.damage(ship, 999, 0, ship.pos, "laser", [])
+
+
+def test_destroyed_ship_drops_its_assets_even_with_powerups_off():
+    w = World(seed=2, rules=MatchRules(score_limit=0))
+    bot = w.add_ship("BOT", armed=True)
+    me = w.add_ship("ME")
+    bot.missiles = 2
+    kill(w, bot)
+    assert sorted((p.kind, p.amount) for p in w.powerups) == [("missiles", 2), ("rapid", 0)]
+    me.missiles = 1
+    me.pos = w.arena.wrap(bot.pos - me.forward * 20)
+    taken = [e.kind for e in fly(w, 20) if isinstance(e, ev.PowerupTaken)]
+    assert sorted(taken) == ["missiles", "rapid"]
+    assert me.missiles == 3 and me.full_rate and me.rapid > 9
+    assert not w.powerups and not w._powerup_due        # drops don't come back
+
+
+def test_dropped_missiles_never_overfill_the_rack():
+    w, me = world_with("missiles")
+    w.powerups[0].amount = 3
+    me.missiles = 2
+    fly(w, 30)
+    assert me.missiles == w.tuning.missile.carried
+
+
+def test_unarmed_ships_guns_and_turrets_drop_nothing():
+    w = World(seed=1, rules=MatchRules("team", score_limit=0, capitals=True))
+    w.add_capital(1)
+    w.setup_base()
+    kill(w, w.add_ship("ME", team=2))
+    kill(w, w.turrets_of(1)[0])
+    kill(w, w.guns()[0])
+    assert not w.powerups
+
+
+def test_drops_vanish_after_a_while():
+    w = World(seed=2, rules=MatchRules(score_limit=0))
+    kill(w, w.add_ship("BOT", armed=True))
+    w.ships.clear()
+    life = w.tuning.powerup.drop_life
+    fly(w, int((life - 1) / DT))
+    assert len(w.powerups) == 2
+    fly(w, int(2 / DT))
+    assert not w.powerups
+
+
+def test_drops_stay_above_ground_and_out_of_structures():
+    w, me, bots = build_match(MatchSetup(bots=1), "ME", seed=4)
+    bot = w.ships[bots[0].ship_id]
+    for _ in range(200):
+        bot.alive, bot.missiles, bot.full_rate = True, 4, True
+        while True:                                  # skimming the ground, anywhere it can fly
+            bot.pos = w.arena.random_point(w.rng)
+            bot.pos[1] = w.tuning.terrain.clearance
+            if w.terrain.clear(w.arena, bot.pos, bot.spec.radius * 0.8):
+                break
+        w.powerups = []
+        kill(w, bot)
+        assert len(w.powerups) == 2
+        for p in w.powerups:
+            assert p.pos[1] >= w.tuning.powerup.radius
+            assert w.terrain.clear(w.arena, p.pos, 5)
+
+
+def test_bots_start_armed_and_players_dont():
+    for powerups in (False, True):
+        w, me, bots = build_match(MatchSetup(bots=3, powerups=powerups), "ME", seed=4)
+        assert me.missiles == 0 and not me.full_rate
+        for b in bots:
+            s = w.ships[b.ship_id]
+            assert s.missiles == w.tuning.missile.carried and s.full_rate
 
 
 def test_missile_powerup_refills_the_rack():
@@ -91,6 +174,9 @@ def test_bots_collect_powerups():
 
 
 def test_powerups_on_the_wire():
+    ship = World(seed=1).add_ship("BOT", armed=True)
+    st = P.ship_from_wire(P.decode(P.encode(P.SNAPSHOT, {"s": P.ship_to_wire(ship)}))[1]["s"])
+    assert st["full_rate"] is True and st["missiles"] == 4
     pu = Powerup(7, "rapid", np.array([1.0, 2.0, 3.0]))
     back = P.powerup_from_wire(P.decode(P.encode(P.SNAPSHOT, {"p": P.powerup_to_wire(pu)}))[1]["p"])
     assert back.id == 7 and back.kind == "rapid" and np.allclose(back.pos, pu.pos)

@@ -173,14 +173,25 @@ half the base away from the other one.
 - Top left: both carriers' hull gauges. You're warned when yours is under
   attack. On the radar a carrier is a bar.
 
+## Starting out and drops
+
+- You start every life, including the first, with **no missiles** and guns that
+  fire at **half the full rate** (about 4 shots a second instead of 8).
+- Bots always start with four missiles and full-rate guns.
+- A destroyed fighter, player or bot, **drops what it had**: a missile pickup
+  holding the missiles it had left, and a rapid-fire pickup if its guns were at
+  the full rate. Anyone can take them, and they vanish after 30 seconds.
+- Drops happen even with the Power-ups option off. Then shooting down bots (or
+  better-armed players) is the only way to arm yourself.
+
 ## Power-ups (match option)
 
 Turn on **Power-ups** in match setup (any mode). Eight spinning wireframe
 pickups float over the base; fly through one to take it:
 
 - **Cyan diamond, shields:** recharged to full at once.
-- **Yellow cube, rapid fire:** twice the fire rate for 10 seconds (the
-  countdown shows under your missiles).
+- **Yellow cube, rapid fire:** very rapid fire for 10 seconds (the countdown
+  shows under your missiles), then the full fire rate until you're destroyed.
 - **Orange pyramid, missiles:** rack refilled.
 
 A taken power-up reappears somewhere else 12 seconds later, as a random kind.
@@ -189,9 +200,10 @@ them when they need one, or when one is close and no fight is.
 
 ## Missiles
 
-- You carry 4 (restocked when you respawn). Keep your target within about
-  12 deg of the nose for 1 second to lock: a diamond closes in with rising
-  beeps, then turns red with a steady tone. Press missile to launch.
+- You carry up to 4, and have to pick them up: see "Starting out and drops"
+  above. Keep your target within about 12 deg of the nose for 1 second to
+  lock: a diamond closes in with rising beeps, then turns red with a steady
+  tone. Press missile to launch.
 - Missiles fly faster than any ship (550 vs 380) but turn slowly, run 5.8
   seconds and do 45 damage (two hits don't quite kill a fresh ship).
 - **Dodging:** when you hear the alarm and see MISSILE, go to full throttle

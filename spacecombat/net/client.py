@@ -260,7 +260,7 @@ class ClientSession:
         speed = laser.speed + ship.speed
         vel = w._assisted_aim(ship, pos, speed) * speed
         w.lasers.add(pos, vel, ship.id, ship.team, laser.life)
-        self.fire_cooldown = laser.cooldown * (w.tuning.powerup.rapid_factor if ship.rapid > 0 else 1.0)
+        self.fire_cooldown = w.shot_cooldown(ship)
 
     # ---- per frame ---------------------------------------------------------------
     def update_render(self, dt: float) -> list:

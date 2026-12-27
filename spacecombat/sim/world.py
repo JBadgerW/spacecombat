@@ -64,22 +64,28 @@ class World:
     # ---- ships ----------------------------------------------------------
     def add_ship(self, name: str, team: int = 0, color: int = 0,
                  pos: np.ndarray | None = None, R: np.ndarray | None = None,
-                 ship_id: int | None = None, kind: str = "fighter") -> Ship:
+                 ship_id: int | None = None, kind: str = "fighter", armed: bool = False) -> Ship:
         if ship_id is None:
             ship_id = self._next_id
         self._next_id = max(self._next_id, ship_id) + 1
         spec = (self.tuning.capital.ship_spec() if kind == "capital" else
                 self.tuning.capital.turret_ship_spec() if kind == "turret" else
                 self.tuning.guns.ship_spec() if kind == "gun" else self.tuning.ship)
-        ship = Ship(id=ship_id, name=name, team=team, color=color, spec=spec, kind=kind)
-        if kind == "turret":
-            ship.missiles = self.tuning.capital.turret_missiles
+        ship = Ship(id=ship_id, name=name, team=team, color=color, spec=spec, kind=kind, armed=armed)
+        self._starting_loadout(ship)
         spawn_pos, spawn_R = self._spawn_pose(ship)
         ship.pos = spawn_pos if pos is None else np.asarray(pos, float)
         ship.R = spawn_R if R is None else np.asarray(R, float)
         ship.snap()
         self.ships[ship.id] = ship
         return ship
+
+    def _starting_loadout(self, ship: Ship) -> None:
+        """What a ship starts each life with: players have no missiles and slow guns."""
+        ship.missiles = (self.tuning.capital.turret_missiles if ship.is_turret else
+                         self.tuning.missile.carried if ship.armed else 0)
+        ship.full_rate = ship.armed
+        ship.rapid = 0.0
 
     def add_capital(self, team: int) -> Ship:
         """A team's capital ship, landed on the base, and its turrets. Red's and
@@ -294,8 +300,7 @@ class World:
         self._next_powerup += 1
 
     def _step_powerups(self, dt: float, events: list) -> None:
-        if not self.rules.powerups:
-            return
+        self.powerups = [p for p in self.powerups if p.expires is None or p.expires > self.time]
         due = [t for t in self._powerup_due if t > self.time]
         for _ in range(len(self._powerup_due) - len(due)):
             self._place_powerup()
@@ -314,19 +319,40 @@ class World:
                 if pu.id in taken:
                     continue
                 taken.add(pu.id)
-                self._apply_powerup(ship, pu.kind)
+                self._apply_powerup(ship, pu)
                 events.append(PowerupTaken(ship.id, pu.kind, pu.pos.copy()))
-                self._powerup_due.append(self.time + spec.respawn)
+                if pu.expires is None:               # drops don't come back
+                    self._powerup_due.append(self.time + spec.respawn)
         if taken:
             self.powerups = [p for p in self.powerups if p.id not in taken]
 
-    def _apply_powerup(self, ship: Ship, kind: str) -> None:
-        if kind == "shield":
+    def _drop_assets(self, ship: Ship) -> None:
+        """Leave a destroyed fighter's missiles and full-rate guns behind as pickups."""
+        drops = []
+        if ship.missiles > 0:
+            drops.append(("missiles", ship.missiles, -1.0))
+        if ship.full_rate:
+            drops.append(("rapid", 0, 1.0))
+        spec = self.tuning.powerup
+        for kind, amount, side in drops:
+            base = ship.pos.copy()
+            base[1] = max(base[1], spec.radius)      # clear of the ground
+            pos = self.arena.wrap(base + ship.R[0] * np.array([1.0, 0.0, 1.0]) * side * 25.0)
+            if not self.terrain.clear(self.arena, pos, spec.radius / 2):
+                pos = base                           # side by side, unless a structure is in the way
+            self.powerups.append(Powerup(self._next_powerup, kind, pos, amount,
+                                         self.time + spec.drop_life))
+            self._next_powerup += 1
+
+    def _apply_powerup(self, ship: Ship, pu: Powerup) -> None:
+        if pu.kind == "shield":
             ship.shields = ship.spec.max_shields
-        elif kind == "rapid":
+        elif pu.kind == "rapid":
+            ship.full_rate = True
             ship.rapid = self.tuning.powerup.rapid_time
-        elif kind == "missiles":
-            ship.missiles = self.tuning.missile.carried
+        elif pu.kind == "missiles":
+            full = self.tuning.missile.carried
+            ship.missiles = min(full, ship.missiles + (pu.amount or full))
 
     # ---- targeting ------------------------------------------------------
     def _angle_to(self, ship: Ship, other: Ship) -> float:
@@ -387,6 +413,8 @@ class World:
         if killer is not None and killer is not ship and killer.is_fighter and not ship.is_capital:
             killer.kills += 1
         events.append(Killed(ship.id, killer_id, ship.pos.copy(), ship.R.copy(), ship.velocity, kind))
+        if ship.is_fighter:
+            self._drop_assets(ship)
         ship.snap()
 
     def respawn(self, ship: Ship, events: list) -> None:
@@ -399,11 +427,10 @@ class World:
         ship.ang_vel[:] = 0.0
         ship.fire_cooldown = 0.0
         ship.target_id = 0
-        ship.missiles = self.tuning.capital.turret_missiles if ship.is_turret else self.tuning.missile.carried
+        self._starting_loadout(ship)
         ship.missile_cooldown = 0.0
         ship.reload_timer = 0.0
         ship.lock_progress = 0.0
-        ship.rapid = 0.0
         ship.snap()
         events.append(Respawned(ship.id))
 
@@ -431,6 +458,12 @@ class World:
                 best, best_angle = d, angle
         return best
 
+    def shot_cooldown(self, ship: Ship) -> float:
+        """Seconds between a fighter's shots, with its guns as they are now."""
+        spec = self.tuning.powerup
+        return self.tuning.laser.cooldown * (spec.rapid_factor if ship.rapid > 0 else
+                                             1.0 if ship.full_rate else spec.basic_factor)
+
     def _fire(self, ship: Ship, events: list) -> None:
         laser = self.tuning.laser
         muzzle = np.array(laser.muzzles[ship.cannon])
@@ -439,7 +472,7 @@ class World:
         speed = laser.speed + ship.speed
         vel = self._assisted_aim(ship, pos, speed) * speed
         self.lasers.add(pos, vel, ship.id, ship.team, laser.life)
-        ship.fire_cooldown = laser.cooldown * (self.tuning.powerup.rapid_factor if ship.rapid > 0 else 1.0)
+        ship.fire_cooldown = self.shot_cooldown(ship)
         events.append(LaserFired(ship.id, pos, vel))
 
     # ---- missiles ----------------------------------------------------------

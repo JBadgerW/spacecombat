@@ -73,13 +73,15 @@ class Ship:
     kills: int = 0
     deaths: int = 0
     # Missiles
-    missiles: int = 4
+    missiles: int = 0
     missile_cooldown: float = 0.0
     missile_held: bool = False     # for edge-detecting the missile button
     lock_progress: float = 0.0     # 0..1; 1 = locked on target_id
     reload_timer: float = 0.0      # turrets: seconds until a full load again (0 = not reloading)
     incoming: int = 0              # missiles currently homing on this ship
     rapid: float = 0.0             # seconds of rapid fire left (power-up)
+    armed: bool = False            # starts every life with missiles and full-rate guns (bots)
+    full_rate: bool = False        # guns fire at the full rate (False = slow, as players start)
 
     def __post_init__(self):
         self.shields = self.spec.max_shields

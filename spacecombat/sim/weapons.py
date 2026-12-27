@@ -16,7 +16,7 @@ class LaserSpec:
     damage: float = 12.0
     hit_radius: float = 30.0      # bolts hit within this of a ship's center (the
                                   # wireframe is ~22 across: arcade-generous)
-    cooldown: float = 0.12        # seconds between shots (cannons alternate)
+    cooldown: float = 0.12        # seconds between shots at the full rate (cannons alternate)
     length: float = 110.0         # how long a bolt looks on screen
     # Cannon muzzles in ship-local coordinates (x right, y up, z forward).
     muzzles: tuple = ((-13.0, -1.0, 6.0), (13.0, -1.0, 6.0))
@@ -131,7 +131,7 @@ class LaserBank:
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class MissileSpec:
-    carried: int = 4              # missiles per life (restocked on respawn)
+    carried: int = 4              # a full rack
     lock_time: float = 1.0        # seconds the target must stay in the lock cone
     lock_cone: float = 0.21       # radians (~12 deg) to build a lock
     keep_cone: float = 0.35       # radians (~20 deg) to keep a finished lock

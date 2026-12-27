@@ -94,18 +94,20 @@ def free_callsign(world) -> str:
     return names[int(world.rng.integers(len(names)))]
 
 
-def place_ship(world, setup: MatchSetup, name: str, avoid_team: int = 0, team: int = 0):
+def place_ship(world, setup: MatchSetup, name: str, avoid_team: int = 0, team: int = 0,
+               armed: bool = False):
     """Add a ship with a sensible color, on `team` if given (team games only),
-    otherwise on the smaller one."""
+    otherwise on the smaller one. `armed` ships (bots) start every life with
+    missiles and full-rate guns."""
     if setup.mode == TEAMS:
         team = team or smaller_team(world, avoid_team)
-        return world.add_ship(name, team=team, color=TEAM_COLORS[team])
-    return world.add_ship(name, team=0, color=free_color(world))
+        return world.add_ship(name, team=team, color=TEAM_COLORS[team], armed=armed)
+    return world.add_ship(name, team=0, color=free_color(world), armed=armed)
 
 
 def add_bot(world, bots: list, setup: MatchSetup, avoid_team: int = 0):
     """Add one bot (pilot + ship) to the match."""
-    ship = place_ship(world, setup, free_callsign(world), avoid_team)
+    ship = place_ship(world, setup, free_callsign(world), avoid_team, armed=True)
     difficulty = setup.difficulty if setup.difficulty in DIFFICULTIES else "normal"
     if setup.difficulty == "drones":
         bots.append(WanderBot(ship.id, world.rng))
