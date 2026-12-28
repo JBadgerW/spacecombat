@@ -12,6 +12,7 @@ from spacecombat.net.discovery import LanScanner
 from spacecombat.net.host import HostSession
 from spacecombat.sim import events as ev
 from spacecombat.sim.rules import MatchOver
+from spacecombat.sim.view import View
 from spacecombat.sim.world import DT
 
 
@@ -332,3 +333,11 @@ def test_gun_heat_agrees_between_client_and_host():
         assert drawn and not (c.world.lasers.owner == c.own_id).any()      # no phantom bolts while locked
     finally:
         r.close()
+
+
+def test_host_knows_what_the_client_has_on_screen(rig):
+    c = rig.join("guest")
+    run(rig, 20)
+    c.view = View(1.2, 0.5, 175.0, 30.0)
+    run(rig, 10)
+    assert rig.world.ships[c.own_id].view == c.view

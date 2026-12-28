@@ -22,6 +22,7 @@ from .powerups import KINDS, Powerup
 from .ship import Ship
 from .terrain import GUN_COLOR, GUN_TEAM, Terrain
 from .tuning import AIM_ASSIST_AT_FULL_SPEED, Tuning
+from .view import NEAR, pilot_camera
 from .weapons import LaserBank, Missile, turn_toward
 
 TICK_RATE = 60
@@ -355,20 +356,30 @@ class World:
             ship.missiles = min(full, ship.missiles + (pu.amount or full))
 
     # ---- targeting ------------------------------------------------------
-    def _angle_to(self, ship: Ship, other: Ship) -> float:
-        d = self.arena.delta(ship.pos, other.pos)
-        n = float(np.linalg.norm(d))
-        return math.acos(max(-1.0, min(1.0, float(d @ ship.forward) / n))) if n > 1e-9 else 0.0
-
     def _target_candidates(self, ship: Ship) -> list[Ship]:
-        """Enemies in view, closest to the crosshair first (or all, nearest first)."""
+        """Enemies on the pilot's screen, closest to its centre first. If there are
+        none, those in visual range in the same order; failing that, all, nearest first."""
         enemies = self.enemies_of(ship)
         near = [e for e in enemies if self.arena.distance(ship.pos, e.pos) <= self.view_range]
-        if near:
-            return sorted(near, key=lambda e: self._angle_to(ship, e))
-        return sorted(enemies, key=lambda e: float(self.arena.distance(ship.pos, e.pos)))
+        if not near:
+            return sorted(enemies, key=lambda e: float(self.arena.distance(ship.pos, e.pos)))
+        view = ship.view
+        cam_pos, cam_R = pilot_camera(self.arena, ship.pos, ship.R, view.back, view.up)
+        cam_off = self.arena.delta(cam_pos, ship.pos)
+        ranked, on_screen = [], set()
+        for e in near:
+            x, y, z = cam_R @ (self.arena.delta(ship.pos, e.pos) + cam_off)
+            ranked.append((math.atan2(math.hypot(x, y), z), e.id))
+            if z > NEAR and abs(x) <= view.half_w * z and abs(y) <= view.half_h * z:
+                on_screen.add(e.id)
+        ranked.sort()
+        return [self.ships[i] for _, i in ranked if not on_screen or i in on_screen]
 
     def _update_target(self, ship: Ship, ctl: ControlState) -> None:
+        """A target is kept until it's destroyed; then the enemy nearest the centre
+        of the screen replaces it. The next-target button picks that enemy too, and
+        pressed again works outwards from there, until the pilot fires (_fire and
+        _launch_missile clear `cycled`)."""
         pressed = ctl.target_cycle and not ship.cycle_held
         ship.cycle_held = ctl.target_cycle
         if ctl.select_target:
@@ -378,14 +389,23 @@ class World:
                 return
         cur = self.ships.get(ship.target_id)
         valid = cur is not None and cur.alive and self.is_enemy(ship, cur)
-        if pressed or not valid:
-            cands = self._target_candidates(ship)
-            if not cands:
-                ship.target_id = 0
-            elif pressed and valid and cur in cands:
-                ship.target_id = cands[(cands.index(cur) + 1) % len(cands)].id
-            else:
-                ship.target_id = cands[0].id
+        if valid and not pressed:
+            return
+        cands = self._target_candidates(ship)
+        if not valid:
+            ship.cycled.clear()
+        if not cands:
+            ship.target_id = 0
+            return
+        # Remember who has had a turn: the order changes as everyone moves, so
+        # "the one after the current target" could skip some and repeat others.
+        fresh = [e for e in cands if e.id not in ship.cycled]
+        if not fresh:                                # been through them all: start again
+            ship.cycled.clear()
+            fresh = [e for e in cands if e.id != ship.target_id] or cands
+        ship.target_id = fresh[0].id
+        if pressed:
+            ship.cycled.add(ship.target_id)
 
     # ---- damage ---------------------------------------------------------
     def damage(self, ship: Ship, amount: float, attacker_id: int, pos, kind: str, events: list) -> None:
@@ -406,6 +426,9 @@ class World:
         ship.respawn_timer = (self.tuning.guns.rebuild if ship.is_gun else
                               self.tuning.capital.turret_rebuild if ship.is_turret else RESPAWN_TIME)
         ship.deaths += 1
+        for s in self.ships.values():                # even for pilots waiting to respawn
+            if s.target_id == ship.id:
+                s.target_id, s.lock_progress = 0, 0.0
         killer = self.ships.get(killer_id)
         # Kills count for pilots only (not guns or turrets), for destroying a
         # pilot, a ground gun or a turret; not a capital ship (destroying that wins the
@@ -427,7 +450,7 @@ class World:
         ship.ang_vel[:] = 0.0
         ship.fire_cooldown = 0.0
         ship.reset_heat()
-        ship.target_id = 0
+        ship.cycled.clear()                          # (but the target is kept)
         self._starting_loadout(ship)
         ship.missile_cooldown = 0.0
         ship.reload_timer = 0.0
@@ -474,6 +497,7 @@ class World:
         vel = self._assisted_aim(ship, pos, speed) * speed
         self.lasers.add(pos, vel, ship.id, ship.team, laser.life)
         ship.fire_cooldown = self.shot_cooldown(ship)
+        ship.cycled.clear()
         events.append(LaserFired(ship.id, pos, vel))
 
     # ---- missiles ----------------------------------------------------------
@@ -502,6 +526,7 @@ class World:
         self._next_missile += 1
         ship.missiles -= 1
         ship.missile_cooldown = self.tuning.missile.cooldown
+        ship.cycled.clear()
         events.append(MissileFired(ship.id, ship.target_id, pos))
 
     def _step_missiles(self, dt: float, events: list) -> None:

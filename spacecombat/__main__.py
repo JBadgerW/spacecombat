@@ -27,7 +27,7 @@ from .audio.synth import Sounds
 from .input.manager import InputManager
 from .match import MatchSetup, build_match
 from .input.controls import ControlState
-from .math3d import attitude, bank_of, heading_climb, lerp_rotation, look_rotation
+from .math3d import lerp_rotation, look_rotation
 from .render.camera import Camera
 from .render.effects import Effects
 from .render.finale import CHAIN_TIME, Finale, Recorder, carrier_killed
@@ -42,6 +42,7 @@ from .render.wire import WireRenderer
 from .sim.events import Killed
 from .sim.rules import FFA, MatchOver, TEAMS
 from .sim.tuning import AIM_ASSIST, Tuning
+from .sim.view import View, pilot_camera
 from .sim.world import DT
 from .ui.menu import MenuStack
 from .ui.menus import ConnectingMenu, MatchOverMenu, PauseMenu, TeamMenu, TitleMenu, scoreboard_lines
@@ -49,7 +50,6 @@ from .ui.menus import ConnectingMenu, MatchOverMenu, PauseMenu, TeamMenu, TitleM
 MAX_STEPS_PER_FRAME = 5
 DEMO_SETUP = MatchSetup(mode=FFA, bots=6, difficulty="normal", score_limit=0)
 CHASE_BACK, CHASE_UP = 175.0, 30.0      # chase camera offset behind/above the ship
-CAMERA_BANK = 0.4                       # the view banks this much of the ship's bank
 
 # FINALE: the slow-motion replay between a carrier's destruction and the match-over menu.
 TITLE, PLAYING, FINALE, OVER = "title", "playing", "finale", "over"
@@ -353,10 +353,17 @@ class Game:
         return self.state == PLAYING and not self.menus.open and pygame.key.get_pressed()[pygame.K_F1]
 
     # ---- simulation -----------------------------------------------------
+    def pilot_view(self) -> View:
+        """The view the player has now, for picking targets that are on the screen."""
+        cam = self.camera
+        return View(cam.cx / cam.focal, cam.cy / cam.focal,
+                    *((CHASE_BACK, CHASE_UP) if self.chase_view else ()))
+
     def step_sim(self):
         world = self.world
         mode = self.net_mode
         if mode == "client" and self.state != TITLE:
+            self.net.view = self.pilot_view()
             self.net.tick(self.input.read(DT))      # the host runs the real game
             return []
         inputs = {b.ship_id: b.think(world, DT) for b in self.bots}
@@ -364,6 +371,7 @@ class Game:
             inputs.update(self.net.inputs())
         if self.player is not None:
             inputs[self.player.id] = self.input.read(DT)
+            self.player.view = self.pilot_view()
         events = world.step(inputs, DT)
         if mode == "host":
             self.net.after_step(events)
@@ -426,15 +434,9 @@ class Game:
         self.hud.update(self.frame_dt)
 
         poses = {sid: self.interp(ship, alpha) for sid, ship in world.ships.items()}
-        cam_pos, cam_R = poses[viewer.id]
-        if viewer.is_fighter:
-            # The view banks less than the ship, so the ground stays readable in a turn.
-            heading, climb = heading_climb(cam_R[2])
-            cam_R = attitude(heading, climb, bank_of(cam_R) * CAMERA_BANK)
         chase = self.chase_view or self.state == TITLE
-        if chase:
-            cam_pos = world.arena.wrap(cam_pos - cam_R[2] * CHASE_BACK + cam_R[1] * CHASE_UP)
-            cam_pos[1] = max(cam_pos[1], 8.0)                  # never under the ground
+        cam_pos, cam_R = pilot_camera(world.arena, *poses[viewer.id],
+                                      *((CHASE_BACK, CHASE_UP) if chase else ()))
         self.camera.set_view(cam_pos, cam_R)
         self.sky.draw(surf, self.camera)
         self.grid.draw(surf, self.camera)

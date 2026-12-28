@@ -120,8 +120,12 @@ stick's throttle lever is ignored until you first move it.
   possible, with 2 seconds of spawn shield (your ship blinks).
 - HUD: brackets on enemies in view; the current target gets full brackets, a
   diamond **lead pip** (aim there to hit a moving ship), an edge arrow when
-  off screen. Next target picks the enemies nearest your
-  crosshair in turn.
+  off screen.
+- **Next target** picks the enemy nearest the centre of the screen. Press it
+  again to go through the others on screen, working outwards. Once you fire a
+  gun or missile it starts over from the centre. With nobody on screen it
+  goes through the enemies in visual range instead. You keep a target until
+  it's destroyed; then the enemy nearest the centre takes its place.
 - See-through bars flank the crosshair: throttle on the left (your speed is
   the number under it), and shields (yellow under 50%, red under 25%) and gun
   heat on the right. While the guns are locked, the number under the heat bar

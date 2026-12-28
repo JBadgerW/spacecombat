@@ -5,6 +5,7 @@ from spacecombat.input.controls import ControlState
 from spacecombat.math3d import look_rotation
 from spacecombat.sim.arena import Arena
 from spacecombat.sim.events import Hit, Killed, LaserFired, Respawned
+from spacecombat.sim.view import View
 from spacecombat.sim.weapons import LASER
 from spacecombat.sim.world import RESPAWN_TIME, World
 
@@ -95,16 +96,98 @@ def test_ramming_damages_both():
 
 def test_targeting_auto_and_cycle():
     w, a, b = duel()
-    c = w.add_ship("C", pos=a.pos + [300, 200, 0], R=a.R)
+    c = w.add_ship("C", pos=a.pos + [300, 100, 0], R=a.R)
     w.step({})
     assert a.target_id == b.id                  # nearest the crosshair
+    assert press_next(w, a) == b.id             # the first press: nearest the centre
     w.step({a.id: ControlState(target_cycle=True)})
     assert a.target_id == c.id
     w.step({a.id: ControlState(target_cycle=True)})   # held: no further change
     assert a.target_id == c.id
     w.step({})
-    w.step({a.id: ControlState(target_cycle=True)})
-    assert a.target_id == b.id
+    assert press_next(w, a) == b.id             # been through them all
+
+
+def press_next(w, ship):
+    w.step({ship.id: ControlState(target_cycle=True)})
+    w.step({})
+    return ship.target_id
+
+
+def gallery():
+    """Three enemies on screen, ever further from its centre, and one behind."""
+    w, a, b = duel()
+    c = w.add_ship("C", pos=a.pos + [400, 100, 0], R=a.R)
+    d = w.add_ship("D", pos=a.pos + [400, 0, 200], R=a.R)
+    behind = w.add_ship("E", pos=a.pos + [-300, 0, 0], R=a.R)
+    for s in (c, d, behind):
+        s.throttle = 0.0
+    w.step({})
+    return w, a, b, c, d, behind
+
+
+def test_next_target_works_outwards_and_skips_enemies_off_screen():
+    w, a, b, c, d, _ = gallery()
+    assert [press_next(w, a) for _ in range(5)] == [b.id, c.id, d.id, b.id, c.id]
+
+
+def test_next_target_visits_everyone_even_if_the_order_changes():
+    w, a, b, c, d, _ = gallery()
+    assert [press_next(w, a), press_next(w, a)] == [b.id, c.id]
+    b.pos, c.pos = c.pos.copy(), b.pos.copy()
+    assert press_next(w, a) == d.id
+
+
+@pytest.mark.parametrize("weapon", ["gun", "missile"])
+def test_firing_sends_next_target_back_to_the_centre(weapon):
+    w, a, b, c, d, _ = gallery()
+    press_next(w, a)
+    assert press_next(w, a) == c.id
+    if weapon == "gun":
+        w.step({a.id: FIRE})
+    else:
+        a.missiles, a.lock_progress = 1, 1.0
+        w.step({a.id: ControlState(missile=True)})
+        assert w.missiles
+    assert a.target_id == c.id                  # firing itself doesn't change the target
+    assert press_next(w, a) == b.id
+
+
+def test_next_target_with_nobody_on_screen_picks_someone_in_range():
+    w, a, b = duel()
+    b.pos = w.arena.wrap(a.pos - [400, 0, 0])
+    assert press_next(w, a) == b.id
+
+
+def test_target_is_kept_until_destroyed():
+    w, a, b, c, d, behind = gallery()
+    press_next(w, a)
+    assert press_next(w, a) == c.id
+    c.pos = w.arena.wrap(a.pos + [-2900, 0, 0])      # behind, and out of visual range
+    w.step({})
+    assert a.target_id == c.id
+    w._kill(a, 0, "laser", [])                       # our own death doesn't lose it either
+    run(w, int(RESPAWN_TIME * 60) + 5)
+    assert a.alive and a.target_id == c.id
+    a.pos, a.R = w.arena.wrap(b.pos - [400, 0, 0]), look_rotation([1, 0, 0])
+    w._kill(c, 0, "laser", [])
+    w.step({})
+    assert a.target_id == b.id                       # nearest the centre
+
+
+def test_target_destroyed_while_we_wait_to_respawn_is_dropped():
+    w, a, b, c, *_ = gallery()
+    press_next(w, a)
+    assert press_next(w, a) == c.id
+    w._kill(a, 0, "laser", [])
+    w._kill(c, 0, "laser", [])
+    assert a.target_id == 0
+
+
+def test_on_screen_follows_the_pilots_own_view():
+    w, a, b, c, d, _ = gallery()
+    a.view = View(half_w=0.3, half_h=0.3)            # narrow: D (0.5 to the side) is outside
+    assert [press_next(w, a) for _ in range(3)] == [b.id, c.id, b.id]
 
 
 def test_respawn_point_is_far_from_enemies():

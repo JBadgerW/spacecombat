@@ -1,5 +1,7 @@
 """Runs the real game loop headless (SDL dummy driver)."""
+import numpy as np
 import pygame
+import pytest
 
 from spacecombat import config
 from spacecombat.__main__ import OVER, PLAYING, TITLE, Game
@@ -64,5 +66,37 @@ def test_match_ends_at_score_limit_and_returns_to_title():
         g.to_title()
         assert g.state == TITLE
         g.render(0.0)
+    finally:
+        pygame.quit()
+
+
+@pytest.mark.parametrize("chase", [False, True])
+def test_next_target_agrees_with_what_the_camera_shows(chase):
+    """In a banked turn, the sim's idea of "on screen, nearest the centre" is the renderer's."""
+    g = Game(config.load(), seed=4, start=MatchSetup(bots=7, difficulty="drones", score_limit=0))
+    try:
+        g.chase_view = chase
+        for b in g.bots:
+            b.think = lambda world, dt: ControlState()
+        g.input.read = lambda dt: ControlState(yaw=0.8)
+        rng, w, p, cam = np.random.default_rng(1), g.world, g.player, g.camera
+        seen = 0
+        for _ in range(40):
+            for b in g.bots:
+                off = rng.uniform((-700, -300, 100), (700, 300, 900))
+                w.ships[b.ship_id].pos = w.arena.wrap(p.pos + off @ p.R)
+            g.step_sim()
+            g.render(1.0)
+            shown = []
+            for e in w.enemies_of(p):
+                c = cam.to_camera(w.arena.delta(cam.pos, e.pos)[None, :])
+                if c[0, 2] > cam.near and w.arena.distance(p.pos, e.pos) <= w.view_range:
+                    x, y = cam.project(c)[0]
+                    if 0 <= x <= cam.width and 0 <= y <= cam.height:
+                        shown.append((np.hypot(x - cam.cx, y - cam.cy), e.id))
+            if shown:
+                seen += 1
+                assert [s.id for s in w._target_candidates(p)] == [i for _, i in sorted(shown)]
+        assert seen > 20
     finally:
         pygame.quit()

@@ -29,6 +29,7 @@ from ..sim.events import Hit, LaserFired
 from ..sim.terrain import Terrain
 from ..sim.rules import MatchOver, MatchRules
 from ..sim.tuning import Tuning
+from ..sim.view import View
 from ..sim.world import DT, World
 from . import protocol as P
 
@@ -69,6 +70,7 @@ class ClientSession:
         self.own_id = 0
         self.bot_ids: set[int] = set()
         self.input_seq = 0
+        self.view = View()             # what we have on screen: the host picks our targets from it
         self.history: deque = deque(maxlen=240)          # (seq, ControlState)
         self.last_event = 0
         self.snaps: deque = deque(maxlen=SNAP_KEEP)       # (time, {id: state}, [missiles])
@@ -240,7 +242,7 @@ class ClientSession:
         self.history.append((self.input_seq, ctl))
         recent = list(self.history)[-INPUT_REDUNDANCY:]
         self._send(P.INPUT, {"in": [[s, P.controls_to_wire(c)] for s, c in recent],
-                             "ackev": self.last_event})
+                             "ackev": self.last_event, "view": self.view.to_wire()})
         ship = self.own
         w = self.world
         if ship is not None and ship.alive:

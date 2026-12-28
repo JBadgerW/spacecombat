@@ -24,6 +24,7 @@ import numpy as np
 
 from ..input.controls import ControlState
 from ..math3d import IDENTITY, attitude, heading_climb
+from .view import View
 from .arena import Arena
 
 
@@ -71,6 +72,8 @@ class Ship:
     overheats: int = 0             # times the guns have overheated this life
     target_id: int = 0             # 0 = no target
     cycle_held: bool = False       # for edge-detecting the next-target button
+    cycled: set = field(default_factory=set)   # ids next-target has been through since the last shot
+    view: View = View()            # what the pilot has on screen (for next-target)
     last_attacker: int = 0
     last_hit_time: float = -99.0
     kills: int = 0

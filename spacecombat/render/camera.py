@@ -8,10 +8,12 @@ import math
 
 import numpy as np
 
+from ..sim.view import NEAR
+
 
 class Camera:
     def __init__(self, width: int, height: int, fov_deg: float = 75.0,
-                 near: float = 2.0, view_range: float = 2700.0):
+                 near: float = NEAR, view_range: float = 2700.0):
         self.near = near
         self.view_range = view_range
         self.fov_deg = fov_deg

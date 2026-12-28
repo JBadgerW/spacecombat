@@ -22,6 +22,7 @@ from ..input.controls import ControlState
 from ..match import MAX_SHIPS, MatchSetup, add_bot, balance_bots, place_ship, remove_bot
 from ..sim.rules import TEAMS
 from ..sim.tuning import AIM_ASSIST
+from ..sim.view import View
 from . import protocol as P
 from .discovery import DiscoveryResponder
 
@@ -222,6 +223,9 @@ class HostSession:
             if seq > p.newest_seq:
                 p.inputs.append((seq, P.controls_from_wire(wire)))
                 p.newest_seq = seq
+        ship = self.world.ships.get(p.ship_id) if self.world is not None else None
+        if ship is not None and "view" in body:
+            ship.view = View.from_wire(body["view"])
 
     def _drop(self, addr, why: str) -> None:
         p = self.players.pop(addr, None)
