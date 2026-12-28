@@ -34,10 +34,11 @@ from .render.finale import CHAIN_TIME, Finale, Recorder, carrier_killed
 from .render import vecfont
 from .render.glow import Glow
 from .render.grid import GroundGrid
-from .render.hud import DANGER, HUD_DIM, Hud, pull_up
+from .render.hud import DANGER, HUD_DIM, pull_up
 from .render.models import CAPITAL, DART, GUN, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS
 from .render.structures import StructureSet
 from .render.starfield import SkyStars
+from .render.visor import make_hud
 from .render.wire import WireRenderer
 from .sim.events import Killed
 from .sim.rules import FFA, MatchOver, TEAMS
@@ -74,7 +75,7 @@ class Game:
         w, h = self.screen.get_size()
         self.tuning = Tuning.from_overrides(cfg.get("tuning"))
         self.camera = Camera(w, h, v["fov"], view_range=self.tuning.view_range)
-        self.hud = Hud()
+        self.hud = make_hud(v["hud"])
         self.input = InputManager(cfg)
         self.menus = MenuStack(self.input)
         self.menus.on_close = self.resume
@@ -310,6 +311,7 @@ class Game:
         v = self.cfg["video"]
         vecfont.set_style(v["text"])
         self.glow.level = v["glow"]
+        self.hud = make_hud(v["hud"], self.hud)
         self.camera.fov_deg = v["fov"]
         size = (v["width"], v["height"])
         if bool(v["fullscreen"]) != self.fullscreen or (not self.fullscreen and size != self.windowed_size):

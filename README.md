@@ -118,7 +118,7 @@ stick's throttle lever is ignored until you first move it.
   your preference only; bots never get it.
 - When you're destroyed you respawn after 3 seconds, as far from enemies as
   possible, with 2 seconds of spawn shield (your ship blinks).
-- HUD: brackets on enemies in view; the current target gets full brackets, a
+- HUD (classic style): brackets on enemies in view; the current target gets full brackets, a
   diamond **lead pip** (aim there to hit a moving ship), an edge arrow when
   off screen.
 - **Next target** picks the enemy nearest the centre of the screen. Press it
@@ -134,6 +134,29 @@ stick's throttle lever is ignored until you first move it.
   holds the radar and, beside it, your target's name, range and shields, and
   your missiles.
   Chase view (V) has no console; the radar and readouts float at the bottom.
+
+## The HUD
+
+The **visor** (the default) frames your gunsight and puts everything around it:
+
+- **Left of the frame:** shields, with the seconds until they start recharging
+  after a hit, and your speed with a throttle ladder. The frame itself turns
+  red at 25% shields.
+- **Right of the frame:** the range to your target. The thick part of the arc is
+  what your lasers reach.
+- **On your target:** its name, range and shields, the lead pip, and the points
+  of a diamond that close in as you lock (red = locked). When it's out of view,
+  arrows beside the frame show which way to turn and how many degrees.
+- **MISSILE:** a red wedge on the ring shows where it's coming from: up is
+  ahead of you, down is behind.
+- **Below the frame:** gun heat (the red end is where they're about to lock),
+  gun state, missiles, and the radar. Enemies are triangles on the radar,
+  friends are dots, and your target is circled.
+- **Top:** the score, the time left and the carriers' hulls.
+
+**Classic** is the original layout described under Combat: bars beside the
+crosshair and a console with the radar. Switch in Options at any time, even in
+the middle of a match.
 
 ## Single player
 
@@ -271,6 +294,7 @@ Options (title screen or the in-game menu) changes things right away:
 - **Phosphor glow**: off (the default), low or high. A soft halo around every
   line, like a vector monitor. It costs about 6 ms a frame at 1280 x 720; turn
   it off if the game stutters.
+- **HUD style**: visor (the default) or classic. See [The HUD](#the-hud).
 - **Lettering**: vector (drawn with lines, like the old cabinets) or classic
   (an ordinary font).
 - **Field of view**, **frame limit** and **volume**.

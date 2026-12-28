@@ -2,6 +2,8 @@ import numpy as np
 import pygame
 
 from spacecombat.render import vecfont
+from spacecombat.render.hud import Hud
+from spacecombat.render.visor import VisorHud
 from spacecombat.render.glow import Glow
 from spacecombat.render.vecfont import STROKES, Font, glyph_bounds_ok
 
@@ -58,6 +60,8 @@ def test_options_menu_applies_and_saves(game):
         m.act("right" if d > 0 else "left")
     adjust("PHOSPHOR GLOW")
     assert game.glow.level == game.cfg["video"]["glow"] != "off"
+    adjust("HUD STYLE")
+    assert type(game.hud) is Hud
     adjust("LETTERING")
     assert vecfont.STYLE == "classic"
     adjust("FIELD OF VIEW")
@@ -68,6 +72,7 @@ def test_options_menu_applies_and_saves(game):
     m.selected = labels.index("RESET OPTIONS")
     m.act("select")
     assert vecfont.STYLE == "vector" and game.glow.level == "off" and game.camera.fov_deg == 75
+    assert isinstance(game.hud, VisorHud)
 
 
 def test_cockpit_panel_layout():
@@ -84,6 +89,8 @@ def test_cockpit_panel_layout():
 
 def test_panel_only_in_cockpit_view(game):
     from spacecombat.match import MatchSetup
+    game.cfg["video"]["hud"] = "classic"
+    game.video_changed()
     game.start_match(MatchSetup(bots=2))
     game.frame(1 / 60)
     assert game.hud.panel_top == int(game.screen.get_height() * 0.75)
