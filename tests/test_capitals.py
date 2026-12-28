@@ -177,7 +177,7 @@ def test_carrier_hull_and_turrets():
     assert red.spec.max_shields == 1250
     for team in (1, 2):
         assert len(w.turrets_of(team)) == 3
-    assert w.tuning.capital.turret_rebuild == 120
+    assert w.tuning.capital.turret_rebuild == 240
 
 
 @pytest.mark.parametrize("side,up,fwd", [(400, 120, 0), (0, 150, 600), (0, 250, -500), (300, 200, 300)])
@@ -235,7 +235,7 @@ def test_six_missiles_destroy_a_turret():
     assert not tur.alive
 
 
-def test_a_dead_turret_stays_silent_for_two_minutes_then_returns():
+def test_a_dead_turret_stays_silent_for_four_minutes_then_returns():
     w, red, blue = capital_world()
     enemy = w.add_ship("E", team=2, pos=w.arena.wrap(red.pos + red.R[1] * 500), R=red.R)
     dead = w.turrets_of(1)[0]
@@ -247,10 +247,10 @@ def test_a_dead_turret_stays_silent_for_two_minutes_then_returns():
     assert dead.id not in fired and fired
     w.remove_ship(enemy.id)
     waited = 2.0
-    while not dead.alive and waited < 200:
+    while not dead.alive and waited < 300:
         w.step({}, 0.5)
         waited += 0.5
-    assert abs(waited - 120) < 2
+    assert abs(waited - 240) < 2
     assert dead.shields == dead.spec.max_shields and np.allclose(dead.pos, pos)
 
 

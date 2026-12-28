@@ -45,7 +45,7 @@ class CapitalSpec:
     turret_lock_time: float = 2.0    # seconds it must track the same pilot before launching
     turret_missile_cooldown: float = 8.0
     turret_radius: float = 24.0      # what shots have to hit
-    turret_rebuild: float = 120.0    # seconds after being destroyed
+    turret_rebuild: float = 240.0    # seconds after being destroyed
     # Turret centres, ship-local (x right, y up, z forward), along its back.
     # The turret's model stands 13 below its centre, on the hull.
     turrets: tuple = ((0.0, 41.0, 110.0), (0.0, 46.5, -10.0), (0.0, 51.0, -190.0))

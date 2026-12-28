@@ -172,7 +172,7 @@ half the base away from the other one.
   units. Pilots they shoot down don't count toward the score.
 - Each turret can be targeted and destroyed by itself: 22 laser hits or
   six missiles. **It counts as a kill**, but does no damage to the carrier's hull.
-  A destroyed turret stays out of action for 2 minutes.
+  A destroyed turret stays out of action for 4 minutes.
 - Turrets fire homing missiles too, at pilots 350 to 1,400 units away that
   they've kept in sight for 2 seconds. Each has four, and reloads 5 minutes
   after firing the first. Only one turret missile chases a pilot at a time.
