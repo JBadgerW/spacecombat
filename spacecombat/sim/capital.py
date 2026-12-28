@@ -1,14 +1,19 @@
 """Capital ships: each team's base in a Team Bases match.
 
-A capital ship is a Ship with kind "capital": a carrier landed on the base's
-surface. It doesn't move, has a big hull instead of shields (no recharge), and
-three turrets on its back that shoot at enemy fighters. Its team's fighters
+A capital ship is a Ship with kind "capital": a carrier skimming the base's
+surface. It cruises slowly straight ahead, has a big hull instead of shields
+(no recharge), and three turrets on its back that shoot at enemy fighters. Its team's fighters
 launch and respawn alongside it. Destroying the enemy's capital ship wins the
 match.
 
 Each turret is a Ship of its own (kind "turret"), so targeting, missiles, hits
 and the network treat it like a ground gun. Damage to a turret never touches
 the hull. A destroyed turret is rebuilt after `turret_rebuild` seconds.
+
+The two carriers start side by side, half the arena apart, and head opposite
+ways (north and south) at the same speed. So they never turn, and are never
+closer than at the start. Each goes round the arena along its own lane, which
+is kept clear of structures, ground guns and power-ups.
 
 For hits, the long hull is a chain of spheres along its axis, so the same
 swept sphere tests that work for fighters work here.
@@ -30,7 +35,8 @@ class CapitalSpec:
     hull: float = 1250.0             # hit points
     laser_armor: float = 0.25        # fraction of laser damage that gets through the hull
                                      # (3 a bolt); missiles do full damage (45)
-    speed: float = 0.0               # landed
+    speed: float = 20.0              # always straight ahead (0 = landed)
+    lane_half: float = 170.0         # half the width of the lane kept clear for it
     turret_range: float = 1100.0
     turret_cooldown: float = 1.2     # seconds between shots, per turret
     turret_damage: float = 6.0

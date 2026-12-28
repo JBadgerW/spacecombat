@@ -163,3 +163,14 @@ def test_lan_guest_gets_the_replay_at_any_frame_rate(fps):
         g._close_net()
         host.close()
         pygame.quit()
+
+
+def test_carriers_and_turrets_are_drawn_moving_smoothly(carrier_game):
+    g = carrier_game
+    w, cap = g.world, g.world.capital_of(1)
+    tur = w.turrets_of(1)[0]
+    g.step_sim()
+    seen = [w.arena.delta(cap.prev_pos, g.interp(cap, a)[0]) @ cap.forward for a in (0.0, 0.5, 1.0)]
+    assert np.allclose(seen, [0.0, cap.speed * DT / 2, cap.speed * DT])
+    for a in (0.0, 0.5, 1.0):
+        assert np.allclose(w.arena.delta(g.interp(cap, a)[0], g.interp(tur, a)[0]), tur.mount @ cap.R)

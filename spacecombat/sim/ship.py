@@ -59,6 +59,10 @@ class Ship:
     aim_assist: float = 0.0        # radians; the pilot's preference (bots use 0)
     kind: str = "fighter"          # "fighter", "capital" or "turret" (capital.py), or "gun" (terrain.py)
 
+    # Turrets only: the capital ship it's mounted on, and where (ship-local)
+    carrier: "Ship | None" = field(default=None, repr=False, compare=False)
+    mount: np.ndarray | None = field(default=None, repr=False, compare=False)
+
     # Combat state
     alive: bool = True
     shields: float = 100.0
@@ -127,6 +131,8 @@ class Ship:
 
     @property
     def velocity(self) -> np.ndarray:
+        if self.carrier is not None:             # a turret goes where its carrier goes
+            return self.carrier.velocity
         return self.R[2] * self.speed
 
     def reset_heat(self) -> None:

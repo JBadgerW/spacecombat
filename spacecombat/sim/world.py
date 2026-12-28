@@ -20,7 +20,7 @@ from .events import (Hit, Impact, Killed, LaserFired, MissileFired, MissileGone,
                      Respawned)
 from .powerups import KINDS, Powerup
 from .ship import Ship
-from .terrain import GUN_COLOR, GUN_TEAM, Terrain
+from .terrain import GUN_COLOR, GUN_TEAM, Terrain, in_lane
 from .tuning import AIM_ASSIST_AT_FULL_SPEED, Tuning
 from .view import NEAR, pilot_camera
 from .weapons import LaserBank, Missile, turn_toward
@@ -73,6 +73,8 @@ class World:
                 self.tuning.capital.turret_ship_spec() if kind == "turret" else
                 self.tuning.guns.ship_spec() if kind == "gun" else self.tuning.ship)
         ship = Ship(id=ship_id, name=name, team=team, color=color, spec=spec, kind=kind, armed=armed)
+        if ship.is_turret:
+            ship.carrier = self.capital_of(team)     # (LAN clients add ships this way too)
         self._starting_loadout(ship)
         spawn_pos, spawn_R = self._spawn_pose(ship)
         ship.pos = spawn_pos if pos is None else np.asarray(pos, float)
@@ -89,8 +91,8 @@ class World:
         ship.rapid = 0.0
 
     def add_capital(self, team: int) -> Ship:
-        """A team's capital ship, landed on the base, and its turrets. Red's and
-        Blue's sit half an arena apart, facing opposite ways."""
+        """A team's capital ship and its turrets. Red's and Blue's start half an
+        arena apart, side on to each other and facing opposite ways."""
         L = self.arena.size
         x = 0.25 * L if team == 1 else 0.75 * L
         R = attitude(0.0 if team == 1 else np.pi, 0.0)
@@ -98,10 +100,26 @@ class World:
                             pos=np.array([x, self.tuning.capital.hull_radius, 0.5 * L]), R=R,
                             kind="capital")
         for i, mount in enumerate(self.tuning.capital.turrets):
-            self.add_ship(f"{TEAM_NAMES[team]} TURRET {i + 1}", team=team, color=TEAM_COLORS[team],
-                          pos=self.arena.wrap(cap.pos + np.asarray(mount, float) @ cap.R), R=R,
-                          kind="turret")
+            tur = self.add_ship(f"{TEAM_NAMES[team]} TURRET {i + 1}", team=team, color=TEAM_COLORS[team],
+                                pos=self.arena.wrap(cap.pos + np.asarray(mount, float) @ cap.R), R=R,
+                                kind="turret")
+            tur.mount = np.asarray(mount, float)
         return cap
+
+    def _move_capital(self, cap: Ship, dt: float) -> None:
+        """Cruise straight ahead, taking the turrets along (destroyed ones too)."""
+        cap.snap()
+        cap.pos = self.arena.wrap(cap.pos + cap.velocity * dt)
+        for t in self.ships.values():
+            if t.carrier is cap and t.mount is not None:
+                t.snap()
+                t.pos = self.arena.wrap(cap.pos + t.mount @ cap.R)
+
+    def _lanes(self) -> list[tuple[float, float]]:
+        """The capital ships' paths, as (x, half width): they run north-south."""
+        spec = self.tuning.capital
+        return [(float(s.pos[0]), spec.lane_half) for s in self.ships.values()
+                if s.is_capital and spec.speed > 0]
 
     def capital_of(self, team: int) -> Ship | None:
         for s in self.ships.values():
@@ -226,8 +244,10 @@ class World:
         capital ships exist, so they're left room)."""
         clear = self.tuning.terrain.keep_clear
         keep_out = [(float(s.pos[0]), float(s.pos[2]), clear) for s in self.ships.values() if s.is_capital]
-        self.terrain = Terrain.generate(self.rng, self.arena, self.tuning.terrain, keep_out)
-        for i, site in enumerate(self.terrain.gun_sites(self.rng, self.arena, self.tuning.guns, keep_out)):
+        self.terrain = Terrain.generate(self.rng, self.arena, self.tuning.terrain, keep_out,
+                                        self._lanes())
+        for i, site in enumerate(self.terrain.gun_sites(self.rng, self.arena, self.tuning.guns, keep_out,
+                                                          self._lanes())):
             heading = float(self.rng.uniform(-np.pi, np.pi))
             self.add_ship(f"GUN {i + 1}", team=GUN_TEAM, color=GUN_COLOR, pos=site,
                           R=attitude(heading, 0.0), kind="gun")
@@ -289,11 +309,12 @@ class World:
     def _place_powerup(self) -> None:
         spec = self.tuning.powerup
         caps = [s.pos for s in self.ships.values() if s.is_capital]
+        lanes = self._lanes()
         low, high = 70.0, 0.6 * self.arena.ceiling
         pos = self.arena.random_point(self.rng, low, high)
         for _ in range(30):
             near_cap = caps and float(self.arena.distance(pos, np.array(caps)).min()) <= spec.clearance
-            if not near_cap and self.terrain.clear(self.arena, pos, spec.radius + 30):
+            if not near_cap and not in_lane(self.arena, pos, lanes) and self.terrain.clear(self.arena, pos, spec.radius + 30):
                 break
             pos = self.arena.random_point(self.rng, low, high)
         kind = KINDS[int(self.rng.integers(len(KINDS)))]
@@ -596,10 +617,11 @@ class World:
 
         for ship in ships:
             if ship.is_capital:
-                ship.snap()                              # landed: it never moves
+                self._move_capital(ship, dt)
                 continue
             if ship.is_gun or ship.is_turret:
-                ship.snap()
+                if ship.is_gun:                          # (_move_capital moves the turrets)
+                    ship.snap()
                 if ship.alive:
                     (self._gun if ship.is_gun else self._turret)(ship, dt, events)
                 else:

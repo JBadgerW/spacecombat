@@ -143,7 +143,7 @@ class SetupMenu(Screen):
                  hint="TARGET DRONES don't shoot back: good for practice"),
             Item("TEAM BASES", value=lambda: ("ON" if st.capitals else "OFF") if team else "TEAMS ONLY",
                  on_adjust=lambda d: self._set(capitals=not st.capitals),
-                 hint="Each team defends a landed carrier with turrets; destroy theirs to win"),
+                 hint="Each team defends a moving carrier with turrets; destroy theirs to win"),
             Item("POWER-UPS", value=lambda: "ON" if st.powerups else "OFF",
                  on_adjust=lambda d: self._set(powerups=not st.powerups),
                  hint="Pickups over the base: shield recharge, rapid fire, missile reload"),

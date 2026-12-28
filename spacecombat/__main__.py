@@ -396,11 +396,12 @@ class Game:
     # ---- rendering --------------------------------------------------------
     def interp(self, ship, alpha: float):
         """Position/orientation between the last two sim ticks, wrap-aware."""
-        if not ship.is_fighter:
-            return ship.pos, ship.R                          # guns, turrets and carriers stay put
+        if ship.is_gun:
+            return ship.pos, ship.R                          # guns stay put
         arena = self.world.arena
         pos = arena.wrap(ship.prev_pos + arena.delta(ship.prev_pos, ship.pos) * alpha)
-        return pos, lerp_rotation(ship.prev_R, ship.R, alpha)
+        # (Turrets swing round to a new target at once.)
+        return pos, lerp_rotation(ship.prev_R, ship.R, alpha) if ship.is_fighter else ship.R
 
     def render(self, alpha: float):
         surf = self.screen

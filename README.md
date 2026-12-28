@@ -158,9 +158,12 @@ prefer pilots.
 ## Team bases (team option)
 
 Turn on **Team Bases** in a team match (Single Player or Host LAN Game).
-Each team gets a carrier landed on the base: a 520-unit wireframe warship,
-half the base away from the other one.
+Each team gets a carrier: a 520-unit wireframe warship skimming the surface,
+starting half the base away from the other one.
 
+- The carriers cruise slowly (20 units/s, a lap of the base in 200 seconds)
+  in a straight line, Red north and Blue south, so they're never closer
+  together than at the start. Nothing is built in their lanes.
 - **Destroy the enemy carrier to win**, whatever the score. The score limit
   still applies too, so set it to NONE for a pure carrier battle.
 - When a carrier goes down, everyone sees the final shot and the explosion
@@ -279,5 +282,5 @@ input + Controls menu, combat, single player, missiles, LAN, polish, match
 options). That proved too hard to fight in, so the game was reworked into
 low-level combat over an enemy base: arcade flight with a ceiling, terrain
 and crashing, ground guns and a top-down radar. The asteroid and
-3D reference-grid options were retired; capital ships became landed team
+3D reference-grid options were retired; capital ships became team
 bases.

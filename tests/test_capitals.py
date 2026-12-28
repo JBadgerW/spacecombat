@@ -137,6 +137,7 @@ def test_lan_client_sees_capital_ships():
         # Full game (8 fighters): the guest took a bot's seat; carriers don't count.
         assert len(world.fighters()) == 8 and len(world.ships) == 16 + len(world.guns())
         cw = client.world
+        launched = {t: world.capital_of(t).pos.copy() for t in (1, 2)}
         assert cw.rules.capitals
         caps = [s for s in cw.ships.values() if s.is_capital]
         assert len(caps) == 2 and caps[0].spec.max_shields == world.tuning.capital.hull
@@ -155,18 +156,33 @@ def test_lan_client_sees_capital_ships():
             client.update_render(DT)
             time.sleep(0.001)
         assert not cw.ships[gone.id].alive and cw.capital_of(2).alive
+        # The guest sees the carriers cruise (a moment behind), turrets and all.
+        for team in (1, 2):
+            real, seen = world.capital_of(team), cw.capital_of(team)
+            lag = world.arena.delta(seen.pos, real.pos) @ real.forward
+            assert 0 <= lag < real.speed * 0.5
+            assert world.arena.delta(launched[team], seen.pos) @ real.forward > 5
+            assert np.allclose(seen.velocity, real.velocity)
+            for a, b in zip(world.turrets_of(team), cw.turrets_of(team)):
+                # (A destroyed turret isn't drawn, so its position isn't smoothed.)
+                assert np.allclose(world.arena.delta(seen.pos, b.pos), a.mount @ real.R,
+                                   atol=0.05 if b.alive else 1.0)
+                assert np.allclose(b.velocity, real.velocity)
     finally:
         client.close()
         host.close()
 
 
 def shoot(w, attacker, start, at, n=1):
-    """Fire n bolts from start straight at a point; return the Hit events."""
+    """Fire n bolts from start straight at a point on Blue's carrier, both keeping
+    pace with it; return the Hit events."""
     d = w.arena.delta(start, at)
     d = d / np.linalg.norm(d)
+    cap = w.capital_of(2)
+    off = w.arena.delta(cap.pos, start)
     hits = []
     for _ in range(n):
-        w.lasers.add(start, d * 2600, attacker.id, attacker.team, 0.6)
+        w.lasers.add(w.arena.wrap(cap.pos + off), d * 2600, attacker.id, attacker.team, 0.6)
         for _ in range(20):
             hits += [e for e in w.step({}, DT) if isinstance(e, ev.Hit) and e.attacker_id == attacker.id]
     return hits
@@ -240,7 +256,7 @@ def test_a_dead_turret_stays_silent_for_four_minutes_then_returns():
     enemy = w.add_ship("E", team=2, pos=w.arena.wrap(red.pos + red.R[1] * 500), R=red.R)
     dead = w.turrets_of(1)[0]
     w.damage(dead, 1e6, enemy.id, dead.pos, "missile", [])
-    pos = dead.pos.copy()
+    start = red.pos.copy()
     fired = set()
     for _ in range(120):
         fired |= {e.ship_id for e in w.step({}, DT) if isinstance(e, ev.LaserFired)}
@@ -251,17 +267,20 @@ def test_a_dead_turret_stays_silent_for_four_minutes_then_returns():
         w.step({}, 0.5)
         waited += 0.5
     assert abs(waited - 240) < 2
-    assert dead.shields == dead.spec.max_shields and np.allclose(dead.pos, pos)
+    assert dead.shields == dead.spec.max_shields
+    # Back where it was on the carrier, which has moved on.
+    assert np.allclose(w.arena.delta(red.pos, dead.pos), dead.mount @ red.R)
+    assert w.arena.distance(start, red.pos) > 500
 
 
 def hover(w, red, dist=700):
-    """A sturdy enemy pinned in plain view of Red's turrets; returns (ship, step)."""
+    """A sturdy enemy keeping pace in plain view of Red's turrets; returns (ship, step)."""
     foe = w.add_ship("E", team=2)
     foe.spec = dataclasses.replace(foe.spec, min_speed=0.0, max_speed=0.0)
-    pos = w.arena.wrap(red.pos + red.R[0] * dist + np.array([0.0, 250.0, 0.0]))
+    off = red.R[0] * dist + np.array([0.0, 250.0, 0.0])
 
     def step(dt=DT):
-        foe.pos, foe.shields, foe.invulnerable, foe.alive = pos.copy(), 1e9, 0.0, True
+        foe.pos, foe.shields, foe.invulnerable, foe.alive = w.arena.wrap(red.pos + off), 1e9, 0.0, True
         return w.step({}, dt)
     return foe, step
 
@@ -308,3 +327,61 @@ def test_turrets_carry_four_missiles_and_reload_after_five_minutes():
     w.damage(tur, 1e6, 0, tur.pos, "laser", [])
     w.respawn(tur, [])
     assert tur.missiles == 4 and tur.reload_timer == 0
+
+
+def test_carriers_never_come_closer_than_they_start():
+    w, red, blue = capital_world()
+    start = w.arena.distance(red.pos, blue.pos)
+    x, gaps = red.pos[0], []
+    lap = w.arena.size / w.tuning.capital.speed
+    for _ in range(int(lap / 0.5)):                      # all the way round, over the arena's edge
+        w.step({}, 0.5)
+        gaps.append(float(w.arena.distance(red.pos, blue.pos)))
+    assert min(gaps) >= start - 1e-6
+    assert max(gaps) > w.arena.size * 0.7                # as far apart as the arena allows
+    assert red.pos[0] == x and abs(w.arena.delta(red.pos, np.array([x, 0, w.arena.size / 2]))[2]) < 1
+
+
+def test_nothing_is_built_in_the_carriers_way():
+    for seed in range(15):
+        w = World(seed=seed, rules=MatchRules("team", capitals=True))
+        caps = [w.add_capital(1), w.add_capital(2)]
+        w.setup_base()
+        w.setup_powerups()
+        assert len(w.terrain) > 45 and len(w.guns()) == w.tuning.guns.count
+        half = w.tuning.capital.lane_half
+        for cap in caps:
+            off = np.abs(w.arena.delta(cap.pos, w.terrain.center)[:, 0]) - w.terrain.half[:, 0]
+            assert off.min() >= half
+            for p in [g.pos for g in w.guns()] + [p.pos for p in w.powerups]:
+                assert abs(w.arena.delta(cap.pos, p)[0]) >= half
+
+
+def test_turrets_ride_along_even_while_destroyed():
+    w, red, blue = capital_world()
+    dead, live = w.turrets_of(1)[:2]
+    w.damage(dead, 1e6, 0, dead.pos, "missile", [])
+    start = red.pos.copy()
+    for t in range(500):
+        w.step({}, 0.5)
+        for tur in (dead, live):
+            assert np.allclose(w.arena.delta(red.pos, tur.pos), tur.mount @ red.R)
+    assert dead.alive and np.linalg.norm(w.arena.delta(start, red.pos)) > 500
+    assert np.allclose(live.velocity, red.velocity) and np.linalg.norm(live.velocity) > 0
+
+
+def test_a_slow_shot_led_at_a_moving_turret_hits_it():
+    from spacecombat.sim.aim import lead_point
+    w, red, blue = capital_world()
+    me = w.add_ship("ME", team=1)
+    tur = w.turrets_of(2)[1]
+    start = w.arena.wrap(tur.pos + np.array([700.0, 250.0, 0.0]))
+    aim = lead_point(w.arena.delta(start, tur.pos), tur.velocity, 300.0)
+    w.lasers.add(start, aim / np.linalg.norm(aim) * 300.0, me.id, me.team, 5.0)
+    me.pos = w.arena.wrap(blue.pos + np.array([0.0, 400.0, 2000.0]))
+    hits = []
+    for _ in range(200):
+        hits += [e for e in w.step({}, DT) if isinstance(e, ev.Hit) and e.attacker_id == me.id]
+    assert [h.target_id for h in hits] == [tur.id]
+    # 2.5 s of flight: aimed at where the turret was, it would have been 50 off.
+    assert w.tuning.capital.speed * 2.5 > w.tuning.capital.turret_radius

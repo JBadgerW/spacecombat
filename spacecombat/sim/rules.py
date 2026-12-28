@@ -17,7 +17,7 @@ class MatchRules:
     mode: str = FFA
     score_limit: int = 10           # kills (FFA) or team kills (teams); 0 = none
     time_limit: float = 0.0         # seconds; 0 = none
-    capitals: bool = False          # team mode: each team has a landed carrier to defend
+    capitals: bool = False          # team mode: each team has a carrier to defend
     powerups: bool = False          # pickups float over the base
 
     def to_dict(self) -> dict:

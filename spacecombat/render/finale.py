@@ -225,12 +225,13 @@ class Finale:
             if (self.exploded and sid == lost.id) or (self.broken and s.kind == "turret" and s.team == lost.team):
                 continue
             pos, R = s.pos, s.R
-            if s.kind == "fighter":
+            if s.kind != "gun":
                 n = b.ships.get(sid) if b is not None else None
                 if n is not None:
                     pos = arena.wrap(pos + arena.delta(pos, n.pos) * alpha)
-                    R = lerp_rotation(R, n.R, alpha)
-                else:
+                    if s.kind == "fighter":
+                        R = lerp_rotation(R, n.R, alpha)
+                elif s.kind == "fighter":            # (carriers are slow: they just stop)
                     pos = arena.wrap(pos + R[2] * s.speed * coast)
                     pos[1] = max(pos[1], 20.0)
             model = CAPITAL if s.kind == "capital" else DART if s.kind == "fighter" else GUN

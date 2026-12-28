@@ -19,7 +19,7 @@ class MatchSetup:
     score_limit: int = 10
     time_limit_min: int = 0         # 0 = none
     player_team: int = 1            # team mode only: 1 red, 2 blue
-    capitals: bool = False          # team mode only: each team defends a landed carrier
+    capitals: bool = False          # team mode only: each team defends a slowly moving carrier
     powerups: bool = False          # pickups float over the base
 
     @property

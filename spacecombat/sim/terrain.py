@@ -78,8 +78,10 @@ class Terrain:
     # ---- building -----------------------------------------------------------
     @staticmethod
     def generate(rng: np.random.Generator, arena, spec: TerrainSpec,
-                 keep_out: list[tuple[float, float, float]] = ()) -> "Terrain":
-        """A random layout. keep_out: (x, z, radius) circles left open (team bases)."""
+                 keep_out: list[tuple[float, float, float]] = (),
+                 lanes: list[tuple[float, float]] = ()) -> "Terrain":
+        """A random layout. keep_out: (x, z, radius) circles left open (team bases);
+        lanes: (x, half width) strips left open from north to south (moving carriers)."""
         centers, halves, kinds = [], [], []
         L = arena.size
         plan = [(0, spec.towers, spec.tower_half, spec.tower_height),
@@ -93,7 +95,7 @@ class Terrain:
                     x, z = rng.uniform(0.0, L, size=2)
                     c = np.array([x, h / 2, z])
                     hv = np.array([hx, h / 2, hz])
-                    if _fits(arena, c, hv, centers, halves, spec.gap, keep_out):
+                    if _fits(arena, c, hv, centers, halves, spec.gap, keep_out, lanes):
                         centers.append(c)
                         halves.append(hv)
                         kinds.append(kind)
@@ -102,7 +104,8 @@ class Terrain:
                        np.array(kinds, int) if kinds else None)
 
     def gun_sites(self, rng: np.random.Generator, arena, spec: GunSpec,
-                  keep_out: list[tuple[float, float, float]] = ()) -> list[np.ndarray]:
+                  keep_out: list[tuple[float, float, float]] = (),
+                  lanes: list[tuple[float, float]] = ()) -> list[np.ndarray]:
         """Where the guns go: on bunker roofs, and out on the open ground."""
         sites = []
         bunkers = [k for k in range(len(self)) if self.kind[k] == 1]
@@ -117,7 +120,8 @@ class Terrain:
                 if (self.clear(arena, p, spec.radius + 60)
                         and all(float(np.linalg.norm(arena.delta(p, q))) > 300 for q in sites)
                         and all(np.hypot(*arena.delta(p, np.array([x, p[1], z]))[[0, 2]]) > r
-                                for x, z, r in keep_out)):
+                                for x, z, r in keep_out)
+                        and not in_lane(arena, p, lanes, spec.radius)):
                     break
             sites.append(p)
         return sites
@@ -204,7 +208,14 @@ class Terrain:
         return not bool(hit[0])
 
 
-def _fits(arena, c, hv, centers, halves, gap, keep_out) -> bool:
+def in_lane(arena, pos: np.ndarray, lanes, margin: float = 0.0) -> bool:
+    """True if pos is in (or within `margin` of) a carrier's lane: (x, half width)."""
+    return any(abs(arena.delta(np.array([x, 0.0, 0.0]), pos)[0]) < half + margin for x, half in lanes)
+
+
+def _fits(arena, c, hv, centers, halves, gap, keep_out, lanes=()) -> bool:
+    if in_lane(arena, c, lanes, hv[0]):
+        return False
     for x, z, r in keep_out:
         d = arena.delta(c, np.array([x, c[1], z]))
         if np.hypot(max(0.0, abs(d[0]) - hv[0]), max(0.0, abs(d[2]) - hv[2])) < r:
