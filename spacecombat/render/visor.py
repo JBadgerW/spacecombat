@@ -1,8 +1,8 @@
 """The "visor" heads-up display: a helmet-style HUD in the game's green.
 
-A framed gunsight in the middle, your shields and speed on its left, the range
-to your target on its right, gun heat and missiles on a rail below it, and the
-score on a rail along the top. Alarms are solid blocks with black lettering, so
+A framed gunsight in the middle, your shields and speed on its left, gun heat
+on its right, guns, radar and missiles on a console below it, and the score on
+a rail along the top. Alarms are solid blocks with black lettering, so
 they can't be mistaken for an enemy (enemies can be red too).
 
 Everything is laid out for a 1280 x 720 window and scaled to the real one. The
@@ -29,9 +29,8 @@ RING = 90                   # the mouse stick's ring
 FRAME_X, FRAME_Y = 248, 164 # half size of the gunsight's frame
 SIDE = 274                  # shield bar and speed ladder: this far left of centre
 BAR_H = 150                 # height of the shield bar and the speed ladder
-ARC_X, ARC_R = 120, 180     # the range arc: its centre (right of centre) and radius
-RADAR_R = 50
-HEAT_W, HEAT_CELLS = 360, 40
+ARC_X, ARC_R = 120, 180     # the gun heat arc: its centre (right of centre) and radius
+RADAR_R, RADAR_Y = 74, -82  # its radius, and its centre from the bottom
 SHIELD_CELLS = 16
 REDLINE = 0.8               # gun heat above this is marked red
 CRITICAL = 0.25             # shields at or below this turn the frame red
@@ -43,9 +42,9 @@ def polar(x: float, y: float, r: float, deg: float) -> tuple[float, float]:
     return x + r * math.sin(a), y - r * math.cos(a)
 
 
-def range_angle(frac: float) -> float:
-    """Where a range (0..1 of the longest) sits on the range arc."""
-    return 118.0 - 56.0 * min(1.0, max(0.0, frac))
+def heat_angle(heat: float) -> float:
+    """Where a gun heat (0..1) sits on the heat arc."""
+    return 118.0 - 56.0 * min(1.0, max(0.0, heat))
 
 
 def stroke(surf, pts, color, width: float, closed: bool = False) -> None:
@@ -108,8 +107,15 @@ class Art:
             yy = FRAME_Y - BAR_H * i / 10
             ladder.append(([(-SIDE + 11, yy), (-SIDE + (3 if i % 5 == 0 else 7), yy)], D, 1.3))
         self.ladder = self._tile("mid", (-SIDE - 2, FRAME_Y - BAR_H - 3, 18, BAR_H + 6), ladder)
-        self._arc_for = None
-        self.arc = None
+        def curve(r, h0, h1):
+            a0, a1 = heat_angle(h0), heat_angle(h1)
+            return [polar(ARC_X, 0, r, a0 + (a1 - a0) * i / 24) for i in range(25)]
+        arc = [(curve(ARC_R, 0, 1), D, 1.4), (curve(ARC_R - 6, 0, REDLINE), F, 5.0),
+               (curve(ARC_R - 6, REDLINE + 0.015, 1), scale(DANGER, 0.4), 5.0)]
+        for i in range(11):
+            a = heat_angle(i / 10)
+            arc.append(([polar(ARC_X, 0, ARC_R, a), polar(ARC_X, 0, ARC_R + (8 if i % 5 == 0 else 4), a)], D, 1.3))
+        self.arc = self._tile("mid", (ARC_X + 145, -96, 48, 192), arc)
         self.rail = self._tile("bottom", (200, -168, 880, 54), [
             ([(395, -118), (428, -164), (852, -164), (885, -118)], D, 1.5),
             ([(210, -118), (395, -118)], F, 1.3), ([(885, -118), (1070, -118)], F, 1.3)])
@@ -122,7 +128,7 @@ class Art:
                        self._shade(self.foot, [(395, -118), (428, -164), (852, -164), (885, -118)]),
                        self._shade(self.foot, [(374, -18), (374, -98), (184, -98), (168, -82), (168, -18)]),
                        self._shade(self.foot, [(906, -18), (906, -98), (1096, -98), (1112, -82), (1112, -18)])]
-        ry = -60.0
+        ry = RADAR_Y
         half = 37.5                                              # half of a 75 degree view
         scope = [([polar(cx, ry, RADAR_R, a) for a in range(0, 361, 4)], D, 1.5),
                  ([polar(cx, ry, RADAR_R / 2, a) for a in range(0, 361, 6)], F, 1.1)]
@@ -172,21 +178,6 @@ class Art:
         layer.fill((255, 255, 255))
         pygame.draw.polygon(layer, (SHADE, SHADE, SHADE), [(px - x, py - y) for px, py in pts])
         return layer, (x, y)
-
-    def range_arc(self, gun_frac: float):
-        """The range arc; its thick part is what your lasers reach."""
-        if self._arc_for != gun_frac:
-            self._arc_for = gun_frac
-            def curve(r, a0, a1):
-                return [polar(ARC_X, 0, r, a0 + (a1 - a0) * i / 24) for i in range(25)]
-            strokes = [(curve(ARC_R, range_angle(0), range_angle(1)), HUD_DIM, 1.4),
-                       (curve(ARC_R - 5, range_angle(0), range_angle(gun_frac)), scale(HUD_GREEN, 0.55), 3.0)]
-            for i in range(7):
-                a = range_angle(i / 6)
-                strokes.append(([polar(ARC_X, 0, ARC_R, a), polar(ARC_X, 0, ARC_R + (8 if i % 2 == 0 else 4), a)],
-                                HUD_DIM, 1.3))
-            self.arc = self._tile("mid", (ARC_X + 145, -96, 48, 192), strokes)
-        return self.arc
 
 
 class VisorHud(Hud):
@@ -260,6 +251,7 @@ class VisorHud(Hud):
                 self._show(surf, corner)
             self._sight(surf, stick)
             self._status(surf, player, frac)
+            self._heat(surf, world, player)
             self._target(surf, world, player, camera, poses)
         self._weapons(surf, world, player)
         self._scope(surf, world, player, camera, poses)
@@ -379,6 +371,25 @@ class VisorHud(Hud):
         y = FRAME_Y - BAR_H * player.throttle
         solid(surf, [A.mid(-SIDE + 9, y), A.mid(-SIDE - 4, y - 6), A.mid(-SIDE - 4, y + 6)], HUD_GREEN)
 
+    def _heat(self, surf, world, player):
+        """Right of the frame: gun heat, climbing an arc toward the red end where
+        the guns lock. While they're locked, the seconds until they fire again."""
+        A, u = self.art, self.art.u
+        heat, hot = min(1.0, max(0.0, player.heat)), player.overheated
+        color = DANGER if hot or heat >= REDLINE else WARN if heat >= 0.5 else HUD_GREEN
+        self._show(surf, A.arc)
+        x, y = A.mid(ARC_X, 0)
+        a = heat_angle(heat)
+        if heat > 0.005:
+            solid(surf, band(x, y, (ARC_R - 8) * u, (ARC_R - 4) * u, heat_angle(0), a), color)
+        solid(surf, [polar(x, y, (ARC_R - 12) * u, a), polar(x, y, (ARC_R - 28) * u, a - 2.6),
+                     polar(x, y, (ARC_R - 28) * u, a + 2.6)], color)
+        for mark in (0, 50, 100):
+            self._put(surf, mark, A.mid(*polar(ARC_X, 0, ARC_R + 14, heat_angle(mark / 100))), HUD_DIM, 8.5)
+        value = f"{math.ceil(heat * player.cool_time(world.tuning.laser))}S" if hot else f"{heat * 100:.0f}"
+        self._put(surf, "LOCKED" if hot else "GUN HEAT", A.mid(SIDE + 6, 110), color if hot else HUD_DIM, 8.5)
+        self._put(surf, value, A.mid(SIDE + 6, 131), color, 20)
+
     def _missile_alarm(self, surf, world, player):
         """Range of the nearest missile, and a wedge on the ring for each one,
         showing where it's coming from: up = ahead, down = behind you."""
@@ -412,10 +423,6 @@ class VisorHud(Hud):
         ppos = poses[player.id][0]
         cam_off = arena.delta(camera.pos, ppos)          # non-zero in chase view
         target = world.ships.get(player.target_id)
-        self._show(surf, A.range_arc(round(world.tuning.laser.speed * world.tuning.laser.life / camera.view_range, 3)))
-        for i in (0, 2, 4, 6):
-            x, y = polar(ARC_X, 0, ARC_R + 14, range_angle(i / 6))
-            self._put(surf, f"{camera.view_range * i / 6:.0f}", A.mid(x, y), HUD_DIM, 8.5)
         shown = False
         for ship in world.enemies_of(player):
             is_target = ship is target
@@ -428,9 +435,6 @@ class VisorHud(Hud):
             if is_target:
                 shown = True
                 self._target_card(surf, ship, dist, player, rel, color)
-                a = range_angle(dist / camera.view_range)
-                solid(surf, [A.mid(*polar(ARC_X, 0, ARC_R - 10, a)), A.mid(*polar(ARC_X, 0, ARC_R - 26, a - 2.6)),
-                             A.mid(*polar(ARC_X, 0, ARC_R - 26, a + 2.6))], color)
             seen = dist <= camera.view_range and c[2] > camera.near
             if seen:
                 x, y = (float(v) for v in camera.project(c[None, :])[0])
@@ -497,7 +501,7 @@ class VisorHud(Hud):
         """Beside the frame, when your target is out of view: which way to turn, and how far."""
         A, side = self.art, 1 if bearing >= 0 else -1
         x = side * (FRAME_X + (18 if side > 0 else 60))
-        y = -112 if side > 0 else -24                    # clear of the range arc / shields and speed
+        y = -112 if side > 0 else -24                    # clear of the heat arc / shields and speed
         for i in (0, 10):
             stroke(surf, [A.mid(x + side * i, y - 12), A.mid(x + side * (i + 10), y), A.mid(x + side * i, y + 12)],
                    color, self._w(2.4))
@@ -513,30 +517,24 @@ class VisorHud(Hud):
 
     # ---- the bottom rail ------------------------------------------------------------
     def _weapons(self, surf, world, player):
-        A, u = self.art, self.art.u
-        heat, hot = player.heat, player.overheated
-        color = DANGER if hot or heat >= REDLINE else WARN if heat >= 0.5 else HUD_GREEN
-        cell = HEAT_W / HEAT_CELLS
-        for i in range(HEAT_CELLS):
-            x, y = A.foot(640 - HEAT_W / 2 + i * cell + 1, -154)
-            col = color if heat * HEAT_CELLS > i else scale(DANGER, 0.35) if i >= REDLINE * HEAT_CELLS else HUD_FAINT
-            pygame.draw.rect(surf, col, (x, y, max(1, (cell - 2) * u), 10 * u))
-        self._put(surf, "GUNS", A.foot(456, -128), HUD_DIM, 8.5)
-        if hot:
-            state, col = f"LOCKED {math.ceil(heat * player.cool_time(world.tuning.laser))}S", DANGER
+        """Either side of the radar: the state of the guns, and the missiles."""
+        A = self.art
+        self._put(surf, "GUNS", A.foot(424, -122), HUD_DIM, 8.5)
+        if player.overheated:
+            state, col = "LOCKED", DANGER
         elif player.rapid > 0:
             state = f"RAPID {player.rapid:.0f}"
             rc = POWERUP_COLORS["rapid"]
             col = rc if player.rapid > 3 or int(self.clock * 6) % 2 else scale(rc, 0.4)
         else:
             state, col = "READY", HUD_GREEN
-        self._put(surf, state, A.foot(498, -128), col, 9.5)
+        self._put(surf, state, A.foot(466, -122), col, 9.5)
         carried = max(1, world.tuning.missile.carried)
         pitch = min(17.0, 68.0 / carried)
-        self._put(surf, "MISSILES", A.foot(740, -128), HUD_DIM, 8.5, "r")
+        self._put(surf, "MISSILES", A.foot(788, -122), HUD_DIM, 8.5, "r")
         k = pitch / 17.0
         for i in range(carried):
-            x, y = 756 + i * pitch, -128
+            x, y = 804 + i * pitch, -122
             pts = [A.foot(x + dx * k, y + dy) for dx, dy in
                    ((0, -9), (2.6, -4), (2.6, 3), (6, 9), (-6, 9), (-2.6, 3), (-2.6, -4))]
             if i < player.missiles:
@@ -548,7 +546,7 @@ class VisorHud(Hud):
         """Top-down radar, heading up. The rim is visual range; anything farther
         sits dim on the rim. Enemies are triangles, friends are dots."""
         A, u = self.art, self.art.u
-        x0, y0 = A.foot(640, -60)
+        x0, y0 = A.foot(640, RADAR_Y)
         r = RADAR_R * u
         pygame.draw.circle(surf, (0, 0, 0), (x0, y0), r)
         self._show(surf, A.scope)

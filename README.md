@@ -142,15 +142,16 @@ The **visor** (the default) frames your gunsight and puts everything around it:
 - **Left of the frame:** shields, with the seconds until they start recharging
   after a hit, and your speed with a throttle ladder. The frame itself turns
   red at 25% shields.
-- **Right of the frame:** the range to your target. The thick part of the arc is
-  what your lasers reach.
+- **Right of the frame:** gun heat, climbing the arc toward the red end, where
+  the guns lock. While they're locked, the number is the seconds until they
+  fire again.
 - **On your target:** its name, range and shields, the lead pip, and the points
   of a diamond that close in as you lock (red = locked). When it's out of view,
   arrows beside the frame show which way to turn and how many degrees.
 - **MISSILE:** a red wedge on the ring shows where it's coming from: up is
   ahead of you, down is behind.
-- **Below the frame:** gun heat (the red end is where they're about to lock),
-  gun state, missiles, and the radar. Enemies are triangles on the radar,
+- **Below the frame:** the state of your guns (ready, rapid fire or locked), the
+  radar, and your missiles. Enemies are triangles on the radar,
   friends are dots, and your target is circled.
 - **Top:** the score, the time left and the carriers' hulls.
 

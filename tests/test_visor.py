@@ -6,7 +6,7 @@ import pytest
 from spacecombat import config
 from spacecombat.__main__ import Game
 from spacecombat.match import MatchSetup
-from spacecombat.render.hud import DANGER, HUD_GREEN, Hud
+from spacecombat.render.hud import DANGER, HUD_GREEN, WARN, Hud
 from spacecombat.render.visor import Art, VisorHud, make_hud
 from spacecombat.sim.weapons import Missile
 
@@ -83,7 +83,26 @@ def test_frame_turns_red_when_shields_are_critical(game):
 def test_fixed_parts_fit_the_window(size):
     pygame.init()
     A = Art(size)
-    tiles = [A.top, A.ring, A.ladder, A.rail, A.you, A.card, A.scope, A.range_arc(0.87), *A.frame[False], *A.shades]
+    tiles = [A.top, A.ring, A.ladder, A.rail, A.you, A.card, A.scope, A.arc, *A.frame[False], *A.shades]
     for img, (x, y) in tiles:
         assert x >= 0 and y >= 0 and x + img.get_width() <= size[0] + 2 and y + img.get_height() <= size[1] + 2
     pygame.quit()
+
+
+def test_radar_stays_inside_the_console():
+    from spacecombat.render.visor import RADAR_R, RADAR_Y
+    assert RADAR_Y - RADAR_R > -164 and RADAR_Y + RADAR_R < 0
+
+
+def test_heat_arc_fills_and_turns_red(game):
+    """The middle of the heat arc is dark when the guns are cool and lit when they're hot."""
+    from spacecombat.render.visor import ARC_R, ARC_X, heat_angle, polar
+    A = Art(game.screen.get_size())
+    x, y = polar(*A.mid(ARC_X, 0), (ARC_R - 6) * A.u, heat_angle(0.45))
+    seen = []
+    for heat, hot in ((0.0, False), (0.6, False), (0.6, True)):
+        game.player.heat, game.player.overheated, game.player.overheats = heat, hot, int(hot)
+        draw(game)
+        seen.append(game.screen.get_at((round(x), round(y)))[:3])
+    assert max(seen[0]) < 100
+    assert seen[1] == WARN and seen[2] == DANGER
