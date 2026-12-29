@@ -45,7 +45,7 @@ class CapitalSpec:
     turret_hp: float = 264.0         # 22 laser hits (12 each), or six missiles (45 each)
     # Turret missiles: the same missile pilots carry, one in the air per target.
     turret_missiles: int = 4         # each turret's full load
-    turret_reload: float = 300.0     # back to a full load this long after the first one is fired
+    turret_reload: float = 60.0      # back to a full load this long after the first one is fired
     turret_missile_range: float = 1400.0
     turret_missile_min: float = 350.0    # too close: lasers only
     turret_lock_time: float = 2.0    # seconds it must track the same pilot before launching

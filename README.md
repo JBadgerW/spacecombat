@@ -237,7 +237,7 @@ starting half the base away from the other one.
   six missiles. **It counts as a kill**, but does no damage to the carrier's hull.
   A destroyed turret stays out of action for 4 minutes.
 - Turrets fire homing missiles too, at pilots 350 to 1,400 units away that
-  they've kept in sight for 2 seconds. Each has four, and reloads 5 minutes
+  they've kept in sight for 2 seconds. Each has four, and reloads 1 minute
   after firing the first. Only one turret missile chases a pilot at a time.
 - You launch, and respawn, alongside your own carrier.
 - Flying into a carrier's hull destroys your fighter.

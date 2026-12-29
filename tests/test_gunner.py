@@ -163,12 +163,23 @@ def test_missiles_lock_in_two_seconds_and_go_one_at_a_time():
     assert me.lock_progress == 1.0
     evs = run(w, 0.1, {me.id: ControlState(missile=True)})
     assert [e.ship_id for e in evs if isinstance(e, ev.MissileFired)] == [me.id]
-    assert gun.missiles == 3 == me.missiles and gun.missile_cooldown > 7 and gun.reload_timer > 299
+    assert gun.missiles == 3 == me.missiles and gun.missile_cooldown > 7 and 59 < gun.reload_timer <= 60
     assert gunnery.lock_state(w, me, gun) == "LOADING"
     foe.pos = w.arena.wrap(me.pos + np.array([0, 50.0, 200.0]))
     gun.missile_cooldown = 0.0
     point_at(w, me, (0, 50, 200))
     assert gunnery.lock_state(w, me, gun) == "TOO CLOSE"
+
+
+def test_the_missiles_are_reloaded_a_minute_after_the_first():
+    w, me = carrier_match()
+    silence_the_rest(w, me)
+    gun = w.ships[me.post]
+    gun.missiles, gun.reload_timer = 0, w.tuning.capital.turret_reload
+    run(w, 59.5)
+    assert gun.missiles == me.missiles == 0
+    run(w, 1.0)
+    assert gun.missiles == me.missiles == 4 and gun.reload_timer == 0
 
 
 def test_ground_guns_have_no_missiles():

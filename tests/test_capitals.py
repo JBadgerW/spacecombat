@@ -309,20 +309,20 @@ def test_turret_missiles_need_a_pilot_in_range():
         assert not any(isinstance(e, ev.MissileFired) for _ in range(300) for e in step())
 
 
-def test_turrets_carry_four_missiles_and_reload_after_five_minutes():
+def test_turrets_carry_four_missiles_and_reload_after_a_minute():
     w, red, blue = capital_world()
     tur, *others = w.turrets_of(1)
     for t in others:
         w.damage(t, 1e6, 0, t.pos, "laser", [])
     foe, step = hover(w, red)
     fired = []
-    while w.time < 312:
+    while w.time < 72:
         n = tur.missiles
         step(1 / 30)
         if tur.missiles < n:
             fired.append(w.time)
     assert len(fired) == 5 and fired[3] < 60            # four, then a long wait
-    assert 299 < fired[4] - fired[0] < 304
+    assert 59 < fired[4] - fired[0] < 64
     # A rebuilt turret comes back with a full load.
     w.damage(tur, 1e6, 0, tur.pos, "laser", [])
     w.respawn(tur, [])
