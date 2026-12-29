@@ -130,6 +130,10 @@ def test_new_screens_fit_and_every_item_can_be_reached(isolated_config, size):
     try:
         screens = [TitleMenu(g), SingleMenu(g), HostMenu(g), JoinMenu(g), ScenarioMenu(g)]
         screens += [BriefingMenu(g, s) for s in SCENARIOS]
+        for s in SCENARIOS:                                # (their longest form: with a turret to choose)
+            screens.append(BriefingMenu(g, s))
+            screens[-1].setup.station = "gun"
+        g.cfg["net"]["station"] = "gun"
         for scr in screens:
             g.menus.push(scr)
             g.menus.draw(g.screen)

@@ -16,6 +16,7 @@ from .arena import Arena
 from .capital import hull_centers
 from .collision import segments_hit_sphere, spheres_overlap
 from .rules import TEAM_COLORS, TEAM_NAMES, MatchRules, check_end, fighters
+from . import gunnery
 from .events import (Hit, Impact, Killed, LaserFired, MissileFired, MissileGone, PowerupTaken,
                      Respawned)
 from .powerups import KINDS, Powerup
@@ -61,6 +62,7 @@ class World:
         self.terrain = Terrain()                     # flat and empty until setup_base()
         self._powerup_due: list[float] = []          # times at which taken ones reappear
         self._next_powerup = 1
+        self._station_changes: list[tuple] = []      # (pilot id, gunner, gun id) for the next tick
 
     # ---- ships ----------------------------------------------------------
     def add_ship(self, name: str, team: int = 0, color: int = 0,
@@ -159,7 +161,7 @@ class World:
         """Every live ship and their positions as one (n,3) array, as they
         stand at the start of this tick (the bots look at this while thinking)."""
         if self._alive_cache[0] != self.tick:
-            alive = [s for s in self.ships.values() if s.alive]
+            alive = [s for s in self.ships.values() if s.alive and not s.gunner]
             pos = np.array([s.pos for s in alive]) if alive else np.zeros((0, 3))
             self._alive_cache = (self.tick, alive, pos)
         return self._alive_cache[1], self._alive_cache[2]
@@ -185,7 +187,9 @@ class World:
 
     def remove_ship(self, ship_id: int) -> None:
         """Take a ship out of the match (a player left, or a bot made room)."""
-        self.ships.pop(ship_id, None)
+        gone = self.ships.pop(ship_id, None)
+        if gone is not None and gone.post in self.ships:
+            gunnery.vacate(self, self.ships[gone.post])
         for s in self.ships.values():
             if s.target_id == ship_id:
                 s.target_id = 0
@@ -195,7 +199,16 @@ class World:
         self._ram_cooldowns = {k: v for k, v in self._ram_cooldowns.items() if ship_id not in k}
 
     def is_enemy(self, a: Ship, b: Ship) -> bool:
-        return a.id != b.id and (a.team == 0 or a.team != b.team) and not (a.is_gun and b.is_gun)
+        """A gun with a pilot in it takes that pilot's side. A gunner is never
+        anyone's enemy: the gun they're in is."""
+        if a.id == b.id or b.gunner or b.id == a.post:
+            return False
+        a_team, b_team = self.side_of(a), self.side_of(b)
+        return a_team == 0 or a_team != b_team
+
+    def side_of(self, ship: Ship) -> int:
+        pilot = self.ships.get(ship.manned_by) if ship.manned_by else None
+        return ship.team if pilot is None else pilot.team
 
     def enemies_of(self, ship: Ship) -> list[Ship]:
         return [s for s in self.ships.values() if s.alive and self.is_enemy(ship, s)]
@@ -225,7 +238,7 @@ class World:
     def spawn_point(self, for_ship: Ship | None = None) -> np.ndarray:
         """A random point, chosen to be as far as possible from enemies."""
         others = [s.pos for s in self.ships.values()
-                  if s.alive and (for_ship is None or self.is_enemy(for_ship, s))]
+                  if s.alive and not s.gunner and (for_ship is None or self.is_enemy(for_ship, s))]
         best, best_d = self.arena.random_point(self.rng), -1.0
         for _ in range(20):
             if self.terrain.clear(self.arena, best, 120):
@@ -446,23 +459,25 @@ class World:
         if not ship.alive or ship.invulnerable > 0:
             return
         attacker = self.ships.get(attacker_id)
-        if ship.is_capital and attacker is not None and attacker.is_fighter:
+        if ship.is_capital and attacker is not None and attacker.is_pilot:
             attacker.hull_damage += min(amount, ship.shields)
         ship.shields -= amount
         ship.since_hit = 0.0
         ship.last_hit_time = self.time
         if attacker_id:
             ship.last_attacker = attacker_id
-        events.append(Hit(ship.id, attacker_id, amount, np.array(pos, float), kind))
+        events.append(Hit(ship.manned_by or ship.id, attacker_id, amount, np.array(pos, float), kind))
         if ship.shields <= 0:
             self._kill(ship, attacker_id, kind, events)
 
     def _kill(self, ship: Ship, killer_id: int, kind: str, events: list) -> None:
+        """Destroy a ship. A gun takes the pilot in it along (and the event names
+        the pilot). Kind "station" is a pilot blowing up what they're leaving."""
         ship.alive = False
         ship.shields = 0.0
         ship.respawn_timer = (self.tuning.guns.rebuild if ship.is_gun else
                               self.tuning.capital.turret_rebuild if ship.is_turret else RESPAWN_TIME)
-        ship.deaths += 1
+        ship.deaths += kind != "station"
         for s in self.ships.values():                # even for pilots waiting to respawn
             if s.target_id == ship.id:
                 s.target_id, s.lock_progress = 0, 0.0
@@ -470,12 +485,43 @@ class World:
         # Kills count for pilots only (not guns or turrets), for destroying a
         # pilot, a ground gun or a turret; not a capital ship (destroying that wins the
         # match instead).
-        if killer is not None and killer is not ship and killer.is_fighter and not ship.is_capital:
+        pilot = self.ships.get(ship.manned_by)
+        own_side = pilot is not None and killer is not None and killer.team and killer.team == pilot.team
+        if (killer is not None and killer is not ship and killer.is_pilot and not ship.is_capital
+                and not own_side):
             killer.kills += 1
-        events.append(Killed(ship.id, killer_id, ship.pos.copy(), ship.R.copy(), ship.velocity, kind))
+        events.append(Killed(ship.manned_by or ship.id, killer_id, ship.pos.copy(), ship.R.copy(), ship.velocity, kind))
         if ship.is_fighter:
             self._drop_assets(ship)
+        if pilot is not None:
+            gunnery.vacate(self, ship)
+            pilot.alive = False
+            pilot.shields = 0.0
+            pilot.deaths += kind != "station"
+            pilot.respawn_timer = RESPAWN_TIME
         ship.snap()
+
+    # ---- changing between a ship and a gun --------------------------------
+    def request_station(self, pilot_id: int, gunner: bool, gun_id: int = 0) -> None:
+        """At the next tick this pilot leaves their ship or gun, for a gun
+        (`gun_id`, or any if that's 0 or taken) or a ship."""
+        self._station_changes.append((pilot_id, gunner, gun_id))
+
+    def _change_stations(self, events: list) -> None:
+        """What a pilot leaves is destroyed on the spot: a ship drops what it
+        had, and a gun stays out of action until it's rebuilt."""
+        changes, self._station_changes = self._station_changes, []
+        for pilot_id, gunner, gun_id in changes:
+            pilot = self.ships.get(pilot_id)
+            if pilot is None or not pilot.is_pilot:
+                continue
+            if pilot.alive and pilot.gunner == gunner and (not gunner or gun_id in (0, pilot.post)):
+                continue                             # that's where they are already
+            if pilot.alive:
+                self._kill(self.ships[pilot.post] if pilot.gunner else pilot, 0, "station", events)
+            pilot.gunner, pilot.wanted_post = gunner, gun_id if gunner else 0
+            pilot.carrier = None
+            pilot.target_id, pilot.lock_progress = 0, 0.0
 
     def respawn(self, ship: Ship, events: list) -> None:
         ship.pos, ship.R = self._spawn_pose(ship)
@@ -496,7 +542,8 @@ class World:
         events.append(Respawned(ship.id))
 
     # ---- the tick -------------------------------------------------------
-    def _assisted_aim(self, ship: Ship, muzzle_pos: np.ndarray, shot_speed: float) -> np.ndarray:
+    def _assisted_aim(self, ship: Ship, muzzle_pos: np.ndarray, shot_speed: float,
+                       reach: float = 0.0) -> np.ndarray:
         """Bolt direction: straight ahead, or onto an enemy's lead point if it is
         within the pilot's aim-assist cone (the closest such enemy wins). The
         faster the ship is going, the narrower the cone."""
@@ -504,7 +551,7 @@ class World:
         best, best_angle = ship.forward, cone
         if ship.aim_assist <= 0:
             return best
-        reach = shot_speed * self.tuning.laser.life
+        reach = reach or shot_speed * self.tuning.laser.life
         for e in self.enemies_of(ship):
             rel = self.arena.delta(muzzle_pos, e.pos)
             if float(rel @ rel) > reach * reach:
@@ -594,7 +641,9 @@ class World:
                 reach = float(np.linalg.norm(move)) + self.tuning.missile.fuse + 60.0
                 for j in np.nonzero(gap < reach + self._capital_reach(others))[0]:
                     s = others[j]
-                    if not s.alive or s.id == m.owner or (m.team and s.team == m.team):
+                    if not s.alive or s.id in (m.owner, m.gun):
+                        continue
+                    if m.team and s.team == m.team and not self._friendly_fire(m, s):
                         continue
                     if s.is_turret and at_hull:
                         continue                     # locked on the hull: turrets don't soak it up
@@ -620,6 +669,12 @@ class World:
             if t is not None:
                 t.incoming += 1
 
+    def _friendly_fire(self, m: Missile, ship: Ship) -> bool:
+        """Can a missile hit this ship of its own side? Only a turret with a
+        pilot in it, and not if it came from the same carrier."""
+        source = self.ships.get(m.gun or m.owner)
+        return bool(ship.manned_by) and ship.is_turret and (source is None or source.carrier is not ship.carrier)
+
     def step(self, inputs: dict[int, ControlState], dt: float = DT) -> list:
         """Advance one tick and return the events that happened.
 
@@ -629,6 +684,7 @@ class World:
         if self.over:
             return events
         idle = ControlState()
+        self._change_stations(events)
         ships = list(self.ships.values())
 
         for ship in ships:
@@ -638,12 +694,17 @@ class World:
             if ship.is_gun or ship.is_turret:
                 if ship.is_gun:                          # (_move_capital moves the turrets)
                     ship.snap()
-                if ship.alive:
+                if ship.manned_by:
+                    pass                                 # (gunnery.step, when the pilot's turn comes)
+                elif ship.alive:
                     (self._gun if ship.is_gun else self._turret)(ship, dt, events)
                 else:
                     ship.respawn_timer -= dt
                     if ship.respawn_timer <= 0:
                         self.respawn(ship, events)
+                continue
+            if ship.gunner:
+                gunnery.step(self, ship, inputs.get(ship.id, idle), dt, events)
                 continue
             if not ship.alive:
                 ship.snap()
@@ -677,11 +738,12 @@ class World:
         laser = self.tuning.laser
         blocked: list = []
         terrain, arena = self.terrain, self.arena
-        for owner, target, pos in self.lasers.step(dt, self.arena, ships, laser.hit_radius,
+        solid = [s for s in ships if not s.gunner]
+        for owner, target, pos, gun in self.lasers.step(dt, self.arena, solid, laser.hit_radius,
                                                    lambda s: self.hit_spheres(s, laser.hit_radius),
                                                    blocker=lambda a, m: terrain.segment_hits(arena, a, m)[:2],
                                                    blocked=blocked, redirect=self._turret_in_path):
-            shooter = self.ships.get(owner)
+            shooter = self.ships.get(gun or owner)
             amount = laser.damage
             if shooter is not None and shooter.is_turret:
                 amount = self.tuning.capital.turret_damage
@@ -695,8 +757,11 @@ class World:
         self._step_missiles(dt, events)
         self._step_powerups(dt, events)
 
-        self._ram_checks(ships, dt, events)
+        self._ram_checks(solid, dt, events)
         self._crashes(ships, events)
+        for ship in ships:
+            if ship.gunner and ship.alive:
+                gunnery.sync(self, ship)
 
         self.time += dt
         self.tick += 1

@@ -265,7 +265,7 @@ class VisorHud(Hud):
             self._put(surf, msg, (x, y - 20 * u * i), HUD_GREEN, 11, "c")
 
         if not player.alive:
-            self._alarm(surf, "DESTROYED", A.mid(0, -36), DANGER, 20)
+            self._alarm(surf, "CHANGING STATION" if self.leaving else "DESTROYED", A.mid(0, -36), DANGER, 20)
             if self.killed_by:
                 self._put(surf, f"BY {self.killed_by}", A.mid(0, -4), DANGER, 11, "c")
             self._put(surf, f"RESPAWN IN {max(0.0, player.respawn_timer):.0f}", A.mid(0, 20), HUD_GREEN, 11, "c")
@@ -574,7 +574,7 @@ class VisorHud(Hud):
                 pygame.draw.line(surf, col, (x, y - 2 * s), (x, y + 2 * s))
         for ship in world.ships.values():
             is_target = ship.id == player.target_id
-            if ship is player or not ship.alive or (ship.is_turret and not is_target):
+            if ship is player or not ship.alive or ship.gunner or (ship.is_turret and not is_target):
                 continue
             x, y, near = spot(poses[ship.id][0])
             if ship.is_gun and not near:
@@ -608,6 +608,6 @@ def make_hud(style: str, old: Hud | None = None) -> Hud:
         return old
     new = cls()
     if old is not None:
-        for name in ("clock", "carrier_alert", "toasts", "feed", "damage_flash", "hit_confirm", "killed_by"):
+        for name in ("clock", "carrier_alert", "toasts", "feed", "damage_flash", "hit_confirm", "killed_by", "leaving"):
             setattr(new, name, getattr(old, name))
     return new

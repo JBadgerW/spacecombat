@@ -63,6 +63,13 @@ class Ship:
     carrier: "Ship | None" = field(default=None, repr=False, compare=False)
     mount: np.ndarray | None = field(default=None, repr=False, compare=False)
 
+    # Pilots who crew a gun instead of flying (see gunnery.py). The pilot keeps
+    # this record, with its name and score, whichever gun they are in.
+    gunner: bool = False
+    post: int = 0                  # the gun they're in (0 = waiting for one)
+    wanted_post: int = 0           # the gun they asked for (0 = any)
+    manned_by: int = 0             # guns and turrets: the pilot in it (0 = it runs itself)
+
     # Combat state
     alive: bool = True
     shields: float = 100.0
@@ -108,8 +115,14 @@ class Ship:
         return self.kind == "capital"
 
     @property
-    def is_fighter(self) -> bool:
+    def is_pilot(self) -> bool:
+        """A player or bot, whether flying or in a gun. These have the scores."""
         return self.kind == "fighter"
+
+    @property
+    def is_fighter(self) -> bool:
+        """A pilot's ship that is flying (or will be, when it respawns)."""
+        return self.kind == "fighter" and not self.gunner
 
     @property
     def is_gun(self) -> bool:
@@ -139,6 +152,8 @@ class Ship:
     def velocity(self) -> np.ndarray:
         if self.carrier is not None:             # a turret goes where its carrier goes
             return self.carrier.velocity
+        if self.gunner:
+            return np.zeros(3)
         return self.R[2] * self.speed
 
     def reset_heat(self) -> None:

@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pygame
 
-from .models import CAPITAL, DART, PALETTE, STRUCTURE_COLOR, structure_model
+from .models import CAPITAL, DART, GUN_BARREL, GUN_BASE, PALETTE, STRUCTURE_COLOR, structure_model
 from .vecfont import STROKES
 
 GREEN, RED, BLUE, YELLOW, MAGENTA, CYAN = (PALETTE[i] for i in (0, 1, 2, 3, 4, 5))
@@ -61,6 +61,7 @@ FLOOR = (55, 150, 110)
 H = math.pi / 2
 PICTURES = {
     "ship": [_put(DART, GREEN)],
+    "gun": [_put(GUN_BASE, GREEN), _put(GUN_BARREL, GREEN, climb=0.35)],
     "single": [_put(DART, GREEN, bank=0.25)],
     "host": [_put(DART, GREEN)] + [_circle(r, GREEN, -4, dashed=r > 40) for r in (34, 46, 58)],
     "join": [_put(DART, GREEN, (-32, 0, -6)), _put(DART, CYAN, (32, 0, -6)),

@@ -192,6 +192,8 @@ class CombatBot:
         if not enemies:
             return None
         attacker = world.ships.get(ship.last_attacker)
+        if attacker is not None and attacker.gunner:
+            attacker = world.ships.get(attacker.post)
         if attacker in enemies and ship.since_hit < 2.5:
             if attacker.is_turret:                   # go for the ship, not its guns
                 return world.capital_of(attacker.team)

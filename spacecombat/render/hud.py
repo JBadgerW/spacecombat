@@ -48,6 +48,7 @@ class Hud:
         self.damage_flash = 0.0
         self.hit_confirm = 0.0
         self.killed_by = ""
+        self.leaving = False             # destroyed our own ship, to change station
 
     # ---- messages ---------------------------------------------------------
     def toast(self, msg: str, seconds: float = 4.0) -> None:
@@ -60,7 +61,7 @@ class Hud:
             if isinstance(e, Hit):
                 victim = ships.get(e.target_id)
                 me = ships.get(player_id)
-                if (victim is not None and (victim.is_capital or victim.is_turret) and me is not None and me.team
+                if (victim is not None and victim is not me and (victim.is_capital or victim.carrier) and me is not None and me.team
                         and victim.team == me.team and self.clock - self.carrier_alert > 15):
                     self.carrier_alert = self.clock
                     self.toast("YOUR CARRIER IS UNDER ATTACK", 3.0)
@@ -72,8 +73,10 @@ class Hud:
                 victim = ships.get(e.victim_id)
                 killer = ships.get(e.killer_id)
                 vn = victim.name if victim else "?"
-                if victim is not None and (victim.is_gun or victim.is_turret) and not (killer and killer.is_fighter):
+                if victim is not None and (victim.is_gun or victim.is_turret) and not (killer and killer.is_pilot):
                     pass                                    # not news
+                elif e.kind == "station":
+                    self.feed.append([f"{vn} changed station", 5.0])
                 elif killer and killer is not victim:
                     verb = "rammed" if e.kind == "ram" else "destroyed"
                     self.feed.append([f"{killer.name} {verb} {vn}", 5.0])
@@ -83,11 +86,13 @@ class Hud:
                     self.feed.append([f"{vn} was destroyed", 5.0])
                 del self.feed[:-5]
                 if e.victim_id == player_id:
+                    self.leaving = e.kind == "station"
                     self.killed_by = killer.name if killer and killer is not victim else ""
             elif isinstance(e, PowerupTaken) and e.ship_id == player_id:
                 self.toast(POWERUP_LABELS.get(e.kind, e.kind.upper()), 2.5)
             elif isinstance(e, Respawned) and e.ship_id == player_id:
                 self.killed_by = ""
+                self.leaving = False
 
     def update(self, dt: float) -> None:
         self.clock += dt
@@ -143,7 +148,7 @@ class Hud:
             self.text(surf, msg, (cx, toast_y - 22 * i), HUD_GREEN, center=True)
 
         if not player.alive:
-            self.text(surf, "DESTROYED", (cx, cy - 40), DANGER, big=True, center=True)
+            self.text(surf, "CHANGING STATION" if self.leaving else "DESTROYED", (cx, cy - 40), DANGER, big=True, center=True)
             if self.killed_by:
                 self.text(surf, f"BY {self.killed_by}", (cx, cy - 8), DANGER, center=True)
             self.text(surf, f"RESPAWN IN {max(0.0, player.respawn_timer):.0f}", (cx, cy + 20),
@@ -446,7 +451,7 @@ class Hud:
             return int(x0 + right * k), int(y0 - ahead * k), d <= rng
 
         for ship in world.ships.values():
-            if ship is player or not ship.alive:
+            if ship is player or not ship.alive or ship.gunner:
                 continue
             bx, by, near = spot(world.arena.delta(ppos, poses[ship.id][0]))
             col = PALETTE[ship.color]

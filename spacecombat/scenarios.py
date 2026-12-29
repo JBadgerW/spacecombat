@@ -21,6 +21,7 @@ from .sim.rules import FFA, TEAMS
 
 SOLO, VERSUS, COOP = "solo", "versus", "coop"
 
+STATION = ("station", "turret")      # (the turret only shows if there are carriers)
 LIMITS = ("score_limit", "time_limit_min")
 
 
@@ -62,19 +63,19 @@ CAVERN = {"roof": True, "ceiling": 700.0,
 
 SCENARIOS = [
     Scenario("dogfight", "DOGFIGHT", "EVERY PILOT FOR THEMSELVES: SHOOT DOWN THE MOST SHIPS", SOLO,
-             ("bots", "difficulty", *LIMITS, "powerups"), art="dogfight"),
+             (*STATION, "bots", "difficulty", *LIMITS, "powerups"), art="dogfight"),
     Scenario("team", "TEAM DOGFIGHT", "RED AGAINST BLUE: THE TEAM WITH THE MOST KILLS WINS", VERSUS,
-             ("player_team", "bots", "difficulty", *LIMITS, "powerups"), art="team"),
+             ("player_team", *STATION, "bots", "difficulty", *LIMITS, "powerups"), art="team"),
     Scenario("carriers", "CARRIER BATTLE", "RED AGAINST BLUE: DESTROY THE ENEMY CARRIER, DEFEND YOUR OWN", VERSUS,
-             ("player_team", "bots", "difficulty", *LIMITS, "powerups"), art="carriers",
+             ("player_team", *STATION, "bots", "difficulty", *LIMITS, "powerups"), art="carriers",
              capitals=True, defaults={"score_limit": 0, "bots": 5}),
     Scenario("strike", "CARRIER STRIKE", "ALL PILOTS TOGETHER: SINK THE ENEMY CARRIER BEFORE THEY SINK YOURS", COOP,
-             ("wingmen", "enemies", "difficulty", *LIMITS, "powerups"), art="strike",
+             (*STATION, "wingmen", "enemies", "difficulty", *LIMITS, "powerups"), art="strike",
              capitals=True, defaults={"score_limit": 0}),
     Scenario("cavern", "CAVERN DOGFIGHT", "EVERY PILOT FOR THEMSELVES, BETWEEN THE FLOOR AND A SOLID ROOF", SOLO,
-             ("bots", "difficulty", *LIMITS, "powerups"), art="cavern", tuning=CAVERN),
+             (*STATION, "bots", "difficulty", *LIMITS, "powerups"), art="cavern", tuning=CAVERN),
     Scenario("cavern_carriers", "CAVERN CARRIERS", "RED'S CARRIER IS ON THE FLOOR, BLUE'S HANGS FROM THE ROOF: DESTROY THE ENEMY'S",
-             VERSUS, ("player_team", "bots", "difficulty", *LIMITS, "powerups"), art="cavern_carriers",
+             VERSUS, ("player_team", *STATION, "bots", "difficulty", *LIMITS, "powerups"), art="cavern_carriers",
              capitals=True, defaults={"score_limit": 0, "bots": 5},
              tuning={**CAVERN, "capital": {"blue_hangs": True}}),
 ]

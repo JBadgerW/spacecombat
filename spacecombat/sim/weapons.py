@@ -37,27 +37,33 @@ class LaserBank:
         self.life = np.zeros(0)
         self.owner = np.zeros(0, dtype=int)
         self.team = np.zeros(0, dtype=int)
+        self.gun = np.zeros(0, dtype=int)      # the gun a gunner fired it from (else 0)
 
     def __len__(self) -> int:
         return len(self.life)
 
-    def add(self, pos, vel, owner: int, team: int, life: float = LASER.life) -> None:
+    def add(self, pos, vel, owner: int, team: int, life: float = LASER.life,
+            gun: int = 0) -> None:
         self.pos = np.vstack((self.pos, pos))
         self.vel = np.vstack((self.vel, vel))
         self.life = np.append(self.life, life)
         self.owner = np.append(self.owner, owner)
         self.team = np.append(self.team, team)
+        self.gun = np.append(self.gun, gun)
 
     def _keep(self, mask: np.ndarray) -> None:
         self.pos, self.vel = self.pos[mask], self.vel[mask]
         self.life, self.owner, self.team = self.life[mask], self.owner[mask], self.team[mask]
+        self.gun = self.gun[mask]
 
     def step(self, dt: float, arena: Arena, ships, hit_radius: float = LASER.hit_radius,
              spheres=None, blocker=None, blocked: list | None = None,
-             redirect=None) -> list[tuple[int, object, np.ndarray]]:
-        """Move every bolt; return hits as (owner_id, ship, hit_position).
+             redirect=None) -> list[tuple[int, object, np.ndarray, int]]:
+        """Move every bolt; return hits as (owner_id, ship, hit_position, gun_id).
 
-        Bolts never hit their owner, and never hit teammates (team != 0).
+        Bolts never hit their owner, and never hit teammates (team != 0),
+        except a carrier turret with a pilot in it: only the other guns on the
+        same carrier are sure to miss that.
         Each bolt hits at most one ship: the first one along its path.
         `spheres(ship)` gives a ship's hit volume as (centres (k,3), radius);
         by default it's one sphere of `hit_radius` at the ship's position.
@@ -99,8 +105,11 @@ class LaserBank:
                         closer = h & (tc < t[idx])
                         t[idx[closer]] = tc[closer]
                         hit[idx[h]] = True
-            hit &= self.owner != s.id
-            if s.team:
+            hit &= (self.owner != s.id) & (self.gun != s.id)
+            if s.manned_by and s.carrier is not None:
+                mates = [o.id for o in ships if o.carrier is s.carrier]
+                hit &= ~np.isin(np.where(self.gun > 0, self.gun, self.owner), mates)
+            elif s.team:
                 hit &= self.team != s.team
             better = hit & (t < best_t)
             best_t[better] = t[better]
@@ -121,7 +130,7 @@ class LaserBank:
             ship = ship_list[best_ship[k]]
             if redirect is not None:
                 ship, hp = redirect(ship, hp, self.vel[k])
-            hits.append((int(self.owner[k]), ship, hp))
+            hits.append((int(self.owner[k]), ship, hp, int(self.gun[k])))
 
         self.pos = arena.wrap(self.pos + moves)
         self.life -= dt
@@ -167,6 +176,7 @@ class Missile:
     dir: np.ndarray               # unit heading
     speed: float
     age: float = 0.0
+    gun: int = 0                  # the turret a gunner fired it from (else 0)
 
     @property
     def velocity(self) -> np.ndarray:

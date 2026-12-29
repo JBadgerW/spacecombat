@@ -42,8 +42,8 @@ class MatchOver:
 
 
 def fighters(world) -> list:
-    """The pilots' ships (not capital ships, turrets or ground guns)."""
-    return [s for s in world.ships.values() if s.is_fighter]
+    """The pilots, gunners included (not capital ships, turrets or ground guns)."""
+    return [s for s in world.ships.values() if s.is_pilot]
 
 
 def team_scores(world) -> dict[int, int]:

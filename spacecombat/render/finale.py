@@ -19,7 +19,7 @@ import numpy as np
 from ..math3d import lerp_rotation, look_rotation
 from ..sim.events import Hit, Killed
 from .effects import CAPITAL_BLASTS, Effects
-from .models import CAPITAL, DART, GUN, MISSILE_MODEL, PALETTE
+from .models import CAPITAL, DART, GUN, MISSILE_MODEL, PALETTE, draw_gun
 
 KEEP = 1.5               # seconds of play kept by the recorder
 LEAD = 0.8               # game seconds shown before the explosion ...
@@ -70,7 +70,7 @@ class Recorder:
         arena, lz = world.arena, world.lasers
         ships = {s.id: ShipShot(*poses[s.id], s.speed, s.kind, s.team, PALETTE[s.color],
                                 world.time - s.last_hit_time < 0.06)
-                 for s in world.ships.values() if s.alive}
+                 for s in world.ships.values() if s.alive and not s.gunner}
         missiles = {m.id: (arena.wrap(m.pos - m.velocity * back), m.dir, m.speed, m.owner)
                     for m in world.missiles}
         self.frames.append(Frame(self.t, ships, arena.wrap(lz.pos - lz.vel * back) if len(lz) else lz.pos,
@@ -108,7 +108,7 @@ class Finale:
         victim = world.ships[killed.victim_id]
         self.title = f"{victim.name} DESTROYED"
         killer = world.ships.get(killed.killer_id)
-        self.credit = f"FINAL SHOT: {killer.name}" if killer is not None and killer.is_fighter else ""
+        self.credit = f"FINAL SHOT: {killer.name}" if killer is not None and killer.is_pilot else ""
         self.hit = next((e.pos for e in self.frames[-1].events
                          if isinstance(e, Hit) and e.target_id == killed.victim_id), self.wreck)
         # The chain starts where the shot landed and spreads from there.
@@ -237,8 +237,11 @@ class Finale:
                     pos[1] = max(pos[1], 20.0)
                     if arena.roof:
                         pos[1] = min(pos[1], arena.ceiling - 20.0)
-            model = CAPITAL if s.kind == "capital" else DART if s.kind == "fighter" else GUN
-            wire.draw_model(surf, model, pos, R, (255, 255, 255) if s.flash and not self.exploded else s.color)
+            color = (255, 255, 255) if s.flash and not self.exploded else s.color
+            if s.kind in ("gun", "turret"):
+                draw_gun(wire, surf, pos, R, color)
+            else:
+                wire.draw_model(surf, CAPITAL if s.kind == "capital" else DART, pos, R, color)
 
         if self.exploded and not self.broken:        # (dead, so not in the last frame)
             wire.draw_model(surf, CAPITAL, self.wreck, self.killed.R, PALETTE[lost.color])

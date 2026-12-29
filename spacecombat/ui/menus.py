@@ -5,12 +5,15 @@ Title -> JoinMenu -> ConnectingMenu (-> TeamMenu) -> the host's match.
 Also the pause, match over, Options and Controls screens."""
 from __future__ import annotations
 
+import math
+
 import pygame
 
 from .. import config
-from ..match import MAX_SHIPS, MatchSetup
+from ..match import DART, GUN, MAX_SHIPS, MatchSetup
 from ..render import art
 from ..scenarios import SCENARIOS, load_setup, remember
+from ..sim import gunnery
 from ..sim.rules import TEAM_NAMES, TEAMS, standings, team_scores
 from .menu import DIM, FAINT, GREEN, WARN, Item, Screen, spacer
 
@@ -47,6 +50,8 @@ class App:
     def open_lobby(self) -> bool: ...
     def close_lobby(self) -> None: ...
     def change_scenario(self) -> None: ...
+    def change_station(self, gunner: bool, gun_id: int = 0) -> None: ...
+    player: object
     def join(self, address: tuple) -> None: ...
     def choose_team(self, team: int) -> None: ...
     def play_again(self) -> None: ...
@@ -57,6 +62,10 @@ class App:
 DIFFICULTY_CHOICES = ["drones", "easy", "normal", "ace"]
 DIFFICULTY_NAMES = {"drones": "TARGET DRONES", "easy": "EASY", "normal": "NORMAL", "ace": "ACE"}
 SCORE_CHOICES = [5, 10, 15, 20, 25, 30, 40, 50, 0]
+STATION_NAMES = {DART: "DART", GUN: "GUN TURRET"}
+TURRET_NAMES = {1: "FORE", 2: "MIDSHIPS", 3: "AFT"}
+STATION_HINT = "Fly a Dart, or shoot from a gun. The menu in the match changes it (what you leave blows up)"
+TURRET_HINT = "On your carrier, from the bow. If it's taken you get the next one"
 TIME_CHOICES = [0, 3, 5, 10, 15, 20, 30]
 
 
@@ -185,8 +194,7 @@ class PanelMenu(Screen):
 
 
 class PilotMenu(PanelMenu):
-    """Getting ready to play: who you are (and one day, what you fly)."""
-    caption = "YOUR SHIP: DART"
+    """Getting ready to play: who you are."""
 
     def pilot_items(self) -> list[Item]:
         cfg = self.app.cfg
@@ -280,7 +288,10 @@ class JoinMenu(PilotMenu):
         super().on_enter()
 
     def build(self):
-        self.items = [*self.pilot_items(), spacer("GAMES ON YOUR NETWORK")]
+        net = self.app.cfg["net"]
+        self.caption = f"YOU FLY: {STATION_NAMES.get(net['station'], 'DART')}"
+        self.picture = "gun" if net["station"] == GUN else "ship"
+        self.items = [*self.pilot_items(), *self.station_items(), spacer("GAMES ON YOUR NETWORK")]
         games = self.scanner.games() if self.scanner else []
         for (ip, port), info in games:
             humans = info.get("humans", "?")
@@ -291,7 +302,6 @@ class JoinMenu(PilotMenu):
                                    hint=f"{ip}:{port}"))
         if not games:
             self.items.append(spacer("      NONE FOUND YET"))
-        net = self.app.cfg["net"]
         self.items += [
             spacer("OR TYPE THE HOST'S ADDRESS"),
             Item("ADDRESS", value=lambda: net["last_address"] or "NONE",
@@ -302,6 +312,21 @@ class JoinMenu(PilotMenu):
             Item("CONNECT", on_select=self.connect),
             Item("BACK", on_select=self.back),
         ]
+
+    def station_items(self) -> list[Item]:
+        """What to man in the game you join, whichever it turns out to be."""
+        net = self.app.cfg["net"]
+
+        def choice(label, key, names, hint):
+            def adjust(d):
+                net[key] = cycle(list(names), net[key], d)
+                config.save(self.app.cfg)
+            return Item(label, value=lambda: names.get(net[key], "-"), on_adjust=adjust, hint=hint)
+        items = [choice("YOU FLY", "station", STATION_NAMES, STATION_HINT)]
+        if net["station"] == GUN:
+            items.append(choice("TURRET", "turret", TURRET_NAMES,
+                                "If there are carriers: which one, from the bow. Otherwise you get a ground gun"))
+        return items
 
     def set_address(self, text: str):
         """Also takes address:port."""
@@ -449,6 +474,12 @@ class BriefingMenu(PanelMenu):
         hosting = self.app.net_mode == "host"
         if name == "player_team":
             return self._choice("YOUR TEAM", name, [1, 2], TEAM_NAMES.get)
+        if name == "station":
+            return self._choice("YOU FLY", name, [DART, GUN], STATION_NAMES.get,
+                                STATION_HINT if self.scenario.capitals else
+                                STATION_HINT.replace("a gun.", "one of the base's guns."))
+        if name == "turret":
+            return self._choice("TURRET", name, [1, 2, 3], TURRET_NAMES.get, TURRET_HINT)
         if name == "bots":
             return self._choice("BOTS", name, list(range(0 if hosting else 1, MAX_SHIPS)),
                                 hint="Up to 7, for 8 ships in all" +
@@ -474,7 +505,9 @@ class BriefingMenu(PanelMenu):
         raise ValueError(f"no menu item for the option {name!r}")
 
     def build(self):
-        self.items = [self.option(name) for name in self.scenario.options]
+        shown = [name for name in self.scenario.options
+                 if name != "turret" or (self.setup.station == GUN and self.scenario.capitals)]
+        self.items = [self.option(name) for name in shown]
         self.items += [spacer(), Item("LAUNCH", on_select=self.launch), Item("BACK", on_select=self.back)]
 
     def draw(self, surf):
@@ -582,12 +615,58 @@ class PauseMenu(Screen):
         ]
         if mode != "client":
             self.items.insert(3, change_scenario_item(self.app))
+        self.items.insert(3, Item("CHANGE STATION", on_select=lambda: self.stack.push(StationMenu(self.app)),
+                                  hint="Leave your ship or gun for another: it blows up behind you"))
 
     def extra_lines(self):
         return [""] + scoreboard_lines(self.app.world, getattr(self.app.player, "id", 0))
 
     def back(self):
         self.stack.close_all()
+
+
+class StationMenu(Screen):
+    """In a match: the Dart, or one of the guns."""
+    title = "CHANGE STATION"
+    subtitle = "WHAT YOU LEAVE IS DESTROYED"
+
+    def __init__(self, app: App):
+        super().__init__()
+        self.app = app
+
+    def update(self, dt: float):
+        """In a LAN game the guns come and go while you choose."""
+        name = self.current().label
+        self.build()
+        same = [i for i, it in enumerate(self.items) if it.selectable and it.label == name]
+        self.selected = same[0] if same else min(self.selected, len(self.items) - 1)
+        self._fix_selection(1)
+
+    def go(self, gunner: bool, gun_id: int = 0):
+        self.app.change_station(gunner, gun_id)
+        self.stack.close_all()
+
+    def build(self):
+        w, me = self.app.world, self.app.player
+        self.items = [spacer("DART:  YOU ARE HERE") if not me.gunner else
+                      Item("DART", value=lambda: "READY", on_select=lambda: self.go(False))]
+        for gun in gunnery.battery(w, me.team) if me.team else []:
+            name = gunnery.station_name(w, gun)
+            if gun.id == me.post:
+                self.items.append(spacer(f"{name}:  YOU ARE HERE"))
+            elif not gun.alive:
+                self.items.append(spacer(f"{name}:  DESTROYED, BACK IN {math.ceil(gun.respawn_timer)}"))
+            elif gun.manned_by:
+                self.items.append(spacer(f"{name}:  OCCUPIED BY {w.ships[gun.manned_by].name}"))
+            else:
+                state = f"{100 * gun.shields / gun.spec.max_shields:.0f}%  {gun.missiles} MISSILES"
+                self.items.append(Item(name, value=lambda s=state: s, on_select=lambda g=gun.id: self.go(True, g)))
+        ground = next((g for g in gunnery.free_guns(w, me) if g.is_gun), None)
+        if ground is not None:
+            far = float(w.arena.distance(me.pos, ground.pos))
+            self.items.append(Item("NEAREST GROUND GUN", value=lambda: f"{far:.0f} AWAY",
+                                   on_select=lambda: self.go(True, ground.id), hint="Lasers only, and lightly built"))
+        self.items += [spacer(), Item("BACK", on_select=self.back)]
 
 
 class MatchOverMenu(Screen):

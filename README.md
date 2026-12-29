@@ -24,7 +24,8 @@ See [Standalone builds](#standalone-builds) for first-run tips.
     .venv/bin/pip install -e .[dev]
     .venv/bin/python -m spacecombat          # title screen
     .venv/bin/python -m spacecombat --quick  # straight into a match with your last settings
-                                             # (also --scenario strike, --bots N, --difficulty ace)
+                                             # (also --scenario strike, --bots N, --difficulty ace,
+                                             #  --gunner 2 to start in a turret)
     .venv/bin/python -m pytest
 
 ## Standalone builds
@@ -170,7 +171,8 @@ The title screen has three tiles: **Single Player**, **Host LAN Game** and
 2. **Choose a scenario** (single player, or the host). The empty frames are for
    scenarios still to come.
 3. **Briefing:** the scenario's goal and its options: how many bots, how good
-   they are, score and time limits, power-ups. Then **Launch**. Options are
+   they are, score and time limits, power-ups. **You Fly** picks a Dart or a
+   [gun turret](#playing-as-a-gunner). Then **Launch**. Options are
    remembered for each scenario separately.
 
 After a match, or from the pause menu, **Change Scenario** goes back to step 2.
@@ -244,6 +246,42 @@ starting half the base away from the other one.
 - Top left: both carriers' hull gauges. You're warned when yours is under
   attack. On the radar a carrier is a bar.
 
+## Playing as a gunner
+
+Any player can man a gun instead of flying: one of their own carrier's turrets,
+or a ground gun in a scenario without carriers (or when the turrets are taken).
+Choose **You Fly: Gun Turret** in the briefing, and which **Turret** if there are
+carriers. Someone joining a LAN game chooses on the Join screen.
+
+- **Controls** are the ones you fly with: left/right turns the gun, W / stick
+  forward lowers it, and fire, missile and next target work as usual. There's no
+  throttle. A gun turns all the way round and from just below level to nearly
+  straight up (guns hanging from a roof point down instead).
+- **The gun is as good as when it runs itself:** same damage, range, rate of
+  fire, missiles and strength. But your shots go exactly where you aim, helped
+  by your aim assist, without the computer's random scatter.
+- **Missiles:** carrier turrets only. Keep a pilot 350 to 1,400 units away near
+  your sights for 2 seconds to lock. Only one chases a target at a time.
+- **HUD:** bearing along the top, elevation at the side with the gun's stops, a
+  range scale with the reach of the laser and missiles, the firing solution on
+  your target (range, closing speed, flight time, lead), the nearest threats, and
+  the state of your carrier's other turrets.
+- **When your gun is destroyed** you take another after 3 seconds: a free turret on
+  your carrier if there is one, otherwise the nearest free ground gun. If every
+  gun is down, you wait for the first to be rebuilt.
+- **Friendly fire:** your own side's pilots can hit a turret with a player in it
+  (nobody scores for that, and friendly bots don't aim at it). Turrets that run
+  themselves are still safe from their own side.
+- **Changing over:** pause menu, **Change Station**: a Dart, or any free gun. What
+  you leave blows up at once. A Dart drops its missiles and rapid-fire guns; a
+  gun is gone for its usual rebuilding time (4 minutes on a carrier, 30 seconds
+  on the ground). It takes 3 seconds and doesn't count as a death.
+- A gunner is one of the pilots in the match, and scores like one.
+
+How fast a manned gun swings is under `gunner` in the tuning (see
+[the pace of the game](#the-pace-of-the-game)): `traverse` and `elevate` in degrees a
+second, `spin_up` and `spin_down` for how quickly it starts and stops.
+
 ## Starting out and drops
 
 - You start every life, including the first, with **no missiles** and guns that
@@ -307,12 +345,16 @@ lives in `spacecombat/sim/tuning.py` (the structures and guns are under
 - **Teams:** joining a team match, you choose red, blue or either (the team with
   fewer ships), and keep that choice for the host's next matches. Bots change
   sides to keep the teams even; if there aren't enough bots, they can be uneven.
+- **Gunners:** what you choose to fly on the Join screen, or change to during a
+  match, holds for the host's next matches too. If two players want the same gun,
+  the first to ask gets it and the other gets the next one. When a gunner leaves
+  the game, the computer runs their gun again.
 - **Join LAN Game** lists the games on your network as they answer. You can
   also type an address (`192.168.1.20`, or `192.168.1.20:47900` for another
   port).
 - The game uses UDP port 47800 (the host can change it before choosing a scenario). On the host's
   computer, the firewall must let that port in; LAN discovery also uses 47801.
-- The host runs the real game. Your own ship responds instantly (it's
+- The host runs the real game. Your own ship or gun responds instantly (it's
   predicted on your machine); everyone else is shown about 0.1 s behind,
   smoothed.
 - In a LAN game the menu doesn't pause anything. When the host leaves, the

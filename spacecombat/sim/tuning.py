@@ -20,6 +20,7 @@ import dataclasses
 from dataclasses import dataclass, field
 
 from .capital import CapitalSpec
+from .gunnery import GunnerSpec
 from .powerups import PowerupSpec
 from .ship import ShipSpec
 from .terrain import GunSpec, TerrainSpec
@@ -33,7 +34,7 @@ AIM_ASSIST = {"off": 0.0, "low": 0.045, "high": 0.09}
 AIM_ASSIST_AT_FULL_SPEED = 0.5
 
 
-SPECS = ("ship", "laser", "missile", "capital", "powerup", "terrain", "guns")
+SPECS = ("ship", "laser", "missile", "capital", "powerup", "terrain", "guns", "gunner")
 
 
 def _tupleize(v):
@@ -55,6 +56,7 @@ class Tuning:
     powerup: PowerupSpec = field(default_factory=PowerupSpec)
     terrain: TerrainSpec = field(default_factory=TerrainSpec)
     guns: GunSpec = field(default_factory=GunSpec)
+    gunner: GunnerSpec = field(default_factory=GunnerSpec)
 
     @property
     def view_range(self) -> float:

@@ -25,7 +25,7 @@ from . import config, scenarios
 from .audio.director import AudioDirector
 from .audio.synth import Sounds
 from .input.manager import InputManager
-from .match import MatchSetup, bot_inputs, build_match
+from .match import DART as FLY, GUN, MatchSetup, bot_inputs, build_match
 from .input.controls import ControlState
 from .math3d import lerp_rotation, look_rotation
 from .render.camera import Camera
@@ -33,13 +33,16 @@ from .render.effects import Effects
 from .render.finale import CHAIN_TIME, Finale, Recorder, carrier_killed
 from .render import vecfont
 from .render.glow import Glow
+from .render.gunner_hud import GunnerHud
 from .render.grid import ROOF_COLOR, GroundGrid
 from .render.hud import DANGER, HUD_DIM, pull_up
-from .render.models import CAPITAL, DART, GUN, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS
+from .render.models import (CAPITAL, DART, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS,
+                            draw_gun)
 from .render.structures import StructureSet
 from .render.starfield import SkyStars
 from .render.visor import make_hud
 from .render.wire import WireRenderer
+from .sim import gunnery
 from .sim.events import Killed
 from .sim.rules import FFA, MatchOver
 from .sim.tuning import AIM_ASSIST, Tuning
@@ -77,6 +80,7 @@ class Game:
         self.tuning = Tuning.from_overrides(cfg.get("tuning"))
         self.camera = Camera(w, h, v["fov"], view_range=self.tuning.view_range)
         self.hud = make_hud(v["hud"])
+        self.gunner_hud = GunnerHud()
         self.input = InputManager(cfg)
         self.menus = MenuStack(self.input)
         self.menus.on_close = self.resume
@@ -152,6 +156,7 @@ class Game:
         self.roof_grid = GroundGrid(arena.size) if arena.roof else None
         self.hud.feed.clear()
         self.hud.killed_by = ""
+        self.hud.leaving = False
         self.acc = 0.0
         self.paused = False
         self._settle_memory()
@@ -202,8 +207,10 @@ class Game:
     def join(self, address: tuple) -> None:
         from .net.client import ClientSession
         self._close_net()
+        net = self.cfg["net"]
         try:
-            self.net = ClientSession(address, self.cfg["player_name"], self.cfg.get("aim_assist", "high"))
+            self.net = ClientSession(address, self.cfg["player_name"], self.cfg.get("aim_assist", "high"),
+                                     station=net["station"], turret=net["turret"])
         except OSError as e:
             self.menus.notify(f"CAN'T REACH {address[0]}: {e.strerror or e}", 5.0)
             return
@@ -294,6 +301,15 @@ class Game:
         if self.state == PLAYING:
             self.input.mouse.capture(True)
 
+    def change_station(self, gunner: bool, gun_id: int = 0) -> None:
+        """Leave our ship or gun (it blows up) for another. PLAY AGAIN starts there too."""
+        if self.net_mode == "client":
+            self.net.change_station(gunner, gun_id)
+            return
+        self.world.request_station(self.player.id, gunner, gun_id)
+        self.setup.station = GUN if gunner else FLY
+        self.setup.turret = gunnery.turret_number(self.world, self.world.ships.get(gun_id)) or self.setup.turret
+
     def quit(self) -> None:
         self.running = False
 
@@ -326,6 +342,7 @@ class Game:
         vecfont.set_style(v["text"])
         self.glow.level = v["glow"]
         self.hud = make_hud(v["hud"], self.hud)
+        self.gunner_hud = GunnerHud()
         self.camera.fov_deg = v["fov"]
         size = (v["width"], v["height"])
         if bool(v["fullscreen"]) != self.fullscreen or (not self.fullscreen and size != self.windowed_size):
@@ -372,8 +389,14 @@ class Game:
     def pilot_view(self) -> View:
         """The view the player has now, for picking targets that are on the screen."""
         cam = self.camera
-        return View(cam.cx / cam.focal, cam.cy / cam.focal,
-                    *((CHASE_BACK, CHASE_UP) if self.chase_view else ()))
+        return View(cam.cx / cam.focal, cam.cy / cam.focal, *self.eye(self.player, self.chase_view))
+
+    @staticmethod
+    def eye(ship, chase: bool) -> tuple[float, float]:
+        """How far behind and above a ship's position the camera is."""
+        if chase:
+            return CHASE_BACK, CHASE_UP
+        return (0.0, gunnery.EYE) if ship is not None and ship.gunner else (0.0, 0.0)
 
     def step_sim(self):
         world = self.world
@@ -414,12 +437,12 @@ class Game:
     # ---- rendering --------------------------------------------------------
     def interp(self, ship, alpha: float):
         """Position/orientation between the last two sim ticks, wrap-aware."""
-        if ship.is_gun:
+        if ship.is_gun and not ship.manned_by:
             return ship.pos, ship.R                          # guns stay put
         arena = self.world.arena
         pos = arena.wrap(ship.prev_pos + arena.delta(ship.prev_pos, ship.pos) * alpha)
         # (Turrets swing round to a new target at once.)
-        return pos, lerp_rotation(ship.prev_R, ship.R, alpha) if ship.is_fighter else ship.R
+        return pos, lerp_rotation(ship.prev_R, ship.R, alpha) if ship.is_pilot or ship.manned_by else ship.R
 
     def render(self, alpha: float):
         surf = self.screen
@@ -448,27 +471,29 @@ class Game:
         self.audio.handle(events, world, viewer)
         if self.state == PLAYING and (not self.menus.open or self.net is not None):
             self.audio.update(self.frame_dt, viewer,
-                              pull_up=viewer is self.player and viewer.alive and pull_up(world, viewer))
+                              pull_up=viewer is self.player and viewer.alive and not viewer.gunner
+                              and pull_up(world, viewer))
         self.effects.update(self.frame_dt)
         self.hud.update(self.frame_dt)
 
         poses = {sid: self.interp(ship, alpha) for sid, ship in world.ships.items()}
         chase = self.chase_view or self.state == TITLE
-        cam_pos, cam_R = pilot_camera(world.arena, *poses[viewer.id],
-                                      *((CHASE_BACK, CHASE_UP) if chase else ()))
+        cam_pos, cam_R = pilot_camera(world.arena, *poses[viewer.id], *self.eye(viewer, chase))
         self.camera.set_view(cam_pos, cam_R)
         self.draw_surroundings(surf)
         self.wire.lines_drawn = 0
         self.draw_structures(surf)
         for ship in world.ships.values():
-            if not ship.alive or (ship is viewer and not chase):
+            if not ship.alive or ship.gunner or (viewer.id in (ship.id, ship.manned_by) and not chase):
                 continue
             if ship.invulnerable > 0 and int(world.time * 10) % 2:
                 continue                                     # spawn shield blink
             pos, R = poses[ship.id]
             color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
-            model = CAPITAL if ship.is_capital else DART if ship.is_fighter else GUN
-            self.wire.draw_model(surf, model, pos, R, color)
+            if ship.is_gun or ship.is_turret:
+                draw_gun(self.wire, surf, pos, R, color)
+            else:
+                self.wire.draw_model(surf, CAPITAL if ship.is_capital else DART, pos, R, color)
         self.draw_powerups(surf)
         self.draw_lasers(surf, alpha)
         self.draw_missiles(surf, alpha)
@@ -478,12 +503,13 @@ class Game:
             self.hud.draw_feed(surf)
         else:
             mouse = self.input.mouse
-            self.hud.draw(surf, world, self.player, self.camera, poses, self.clock.get_fps(), self.debug,
+            hud = self.gunner_hud.like(self.hud) if self.player.gunner else self.hud
+            hud.draw(surf, world, self.player, self.camera, poses, self.clock.get_fps(), self.debug,
                           [f"LINES {self.wire.lines_drawn}", f"TICK {world.tick}",
                            f"LASERS {len(world.lasers)}"] + self.input.device_names(),
                           stick=(mouse.stick_x, mouse.stick_y) if mouse.active and not chase else None,
                           chase=chase)
-            self.hud.draw_match_status(surf, world, self.player)
+            hud.draw_match_status(surf, world, self.player)
             if self.scoreboard_held():
                 self.hud.draw_scoreboard(surf, scoreboard_lines(world, self.player.id))
         if self.paused and not self.menus.open:
@@ -634,6 +660,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--scenario", choices=list(scenarios.BY_ID), help="which scenario (default: the last one)")
     ap.add_argument("--bots", type=int, help="number of bots; in co-op, of enemies")
     ap.add_argument("--difficulty", choices=["drones", "easy", "normal", "ace"])
+    ap.add_argument("--gunner", type=int, choices=[1, 2, 3], metavar="TURRET", nargs="?", const=1,
+                    help="start in a gun turret (1 = nearest the bow; any ground gun if there's no carrier)")
     ap.add_argument("--teams", action="store_true", help="same as --scenario team")
     ap.add_argument("--host", action="store_true", help="host a LAN game with your last settings")
     ap.add_argument("--join", metavar="ADDRESS", help="join a LAN game, e.g. 192.168.1.20 or host:port")
@@ -648,14 +676,18 @@ def main(argv: list[str] | None = None) -> None:
     if args.fullscreen:
         cfg["video"]["fullscreen"] = True
     start = None
-    if args.quick or args.host or args.scenario or args.bots or args.difficulty or args.teams:
+    if args.quick or args.host or args.scenario or args.bots or args.difficulty or args.teams or args.gunner:
         start = scenarios.load_setup(cfg, args.scenario or ("team" if args.teams else None))
         if args.bots:
             setattr(start, "enemies" if start.is_coop else "bots", args.bots)
         if args.difficulty:
             start.difficulty = args.difficulty
+        if args.gunner:
+            start.station, start.turret = GUN, args.gunner
     if args.name:
         cfg["player_name"] = args.name.upper()[:12]
+    if args.gunner:
+        cfg["net"]["station"], cfg["net"]["turret"] = GUN, args.gunner
     if args.port:
         cfg["net"]["port"] = args.port
     game = Game(cfg, seed=args.seed, start=None if (args.host or args.join) else start)

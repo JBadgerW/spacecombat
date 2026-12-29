@@ -7,6 +7,7 @@ draw from, but it never runs the real game rules: the host does.
     and when a snapshot arrives the ship is reset to the host's version and
     the inputs the host hasn't processed yet are replayed on top. On a LAN
     the correction is tiny, so flying feels exactly like single player.
+  * A gun you man is predicted the same way: it turns at once, on your screen.
   * Everything else is drawn INTERP_DELAY seconds in the past, blended
     between the two snapshots around that moment, so it moves smoothly even
     though snapshots arrive only 30 times a second.
@@ -25,6 +26,8 @@ import numpy as np
 
 from ..input.controls import ControlState
 from ..math3d import lerp_rotation
+from ..match import DART, GUN
+from ..sim import gunnery
 from ..sim.events import Hit, LaserFired
 from ..sim.terrain import Terrain
 from ..sim.rules import MatchOver, MatchRules
@@ -52,11 +55,14 @@ def parse_address(text: str, default_port: int = P.GAME_PORT) -> tuple[str, int]
 
 class ClientSession:
     def __init__(self, address: tuple[str, int], name: str, aim_assist: str = "high",
-                 team: int | None = None):
+                 team: int | None = None, station: str = DART, turret: int = 1):
         self.address = (socket.gethostbyname(address[0]), int(address[1]))
         self.name = name
         self.aim_assist = aim_assist
         self.team = team               # 1 red, 2 blue, 0 either, None = ask if it's a team game
+        self.station, self.turret = station, turret      # what we'd like to man (see MatchSetup)
+        self.station_seq = 0           # counts our CHANGE STATIONs in this match
+        self.station_gun = 0
         self.teams: dict = {}          # while choosing: {"1": [humans, bots], "2": ...}
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("", 0))
@@ -84,6 +90,7 @@ class ClientSession:
         self.render_time = 0.0
         self.new_match = False                            # set when a match (re)starts
         self.messages: list[str] = []
+        self.shots: list = []                             # our own, drawn ahead of the host
         self.fire_cooldown = 0.0
         self.cannon = 0
 
@@ -105,7 +112,8 @@ class ClientSession:
             if now - self.last_hello > HELLO_EVERY:
                 self.last_hello = now
                 self._send(P.HELLO, {"name": self.name, "aim_assist": self.aim_assist,
-                                     "team": self.team, "version": P.VERSION})
+                                     "team": self.team, "station": self.station, "turret": self.turret,
+                                     "version": P.VERSION})
         while True:
             try:
                 data, addr = self.sock.recvfrom(P.MAX_PACKET)
@@ -125,6 +133,7 @@ class ClientSession:
                 if kind == P.WELCOME and self.status in JOINING:
                     self.token = int(body["token"])
                     self.last_event = int(body["evseq"])
+                    self.station_seq = 0
                     self._load_match(body["info"])
                     self.status = "connected"
                 elif kind == P.CHOOSE_TEAM and self.team is None and self.status != "connected":
@@ -151,6 +160,12 @@ class ClientSession:
         self.status = "connecting"
         self.started = time.monotonic()
         self.last_hello = 0.0
+
+    def change_station(self, gunner: bool, gun_id: int = 0) -> None:
+        """Ask the host for a gun (0 = any), or a Dart."""
+        self.station, self.station_gun = GUN if gunner else DART, gun_id
+        self.station_seq += 1
+        self.turret = gunnery.turret_number(self.world, self.world.ships.get(gun_id)) or self.turret
 
     def close(self) -> None:
         if self.status == "connected" or self.status in JOINING:
@@ -188,10 +203,18 @@ class ClientSession:
                 self.bot_ids.add(sid)
         for sid in [s for s in w.ships if s not in present]:
             w.remove_ship(sid)
+        for team in (1, 2):                              # where each turret is, bow to stern
+            for t, mount in zip(w.turrets_of(team), w.tuning.capital.turrets):
+                t.mount = np.asarray(mount, float)
 
     @property
     def own(self):
         return self.world.ships.get(self.own_id) if self.world else None
+
+    def _own_gun(self):
+        """The gun we're in, if we are in one."""
+        ship = self.own
+        return self.world.ships.get(ship.post) if ship is not None and ship.gunner and ship.alive else None
 
     # ---- snapshots ----------------------------------------------------------
     def _snapshot(self, body: dict) -> None:
@@ -236,10 +259,18 @@ class ClientSession:
         before = ship.pos.copy()
         ship.pos, ship.R = st["pos"].copy(), st["R"].copy()
         ship.ang_vel, ship.sector = st["ang_vel"].copy(), st["sector"].copy()
+        gun = self._own_gun()
+        ship.carrier = gun.carrier if gun is not None else None
         for seq, ctl in self.history:
-            if seq > ack:
+            if seq <= ack:
+                continue
+            if gun is not None:
+                gunnery.turn(ship, gun, ctl, DT, self.world.tuning)
+            elif not ship.gunner:
                 ship.step(ctl, DT, self.world.arena)
                 ship.update_heat(ctl.fire, self.world.tuning.laser, DT)
+        if gun is not None:
+            self._man_gun(ship, gun)
         jump = float(np.linalg.norm(self.world.arena.delta(before, ship.pos)))
         if not was_alive or jump > 150:
             ship.snap()                                  # respawned: no streak
@@ -252,13 +283,41 @@ class ClientSession:
         self.history.append((self.input_seq, ctl))
         recent = list(self.history)[-INPUT_REDUNDANCY:]
         self._send(P.INPUT, {"in": [[s, P.controls_to_wire(c)] for s, c in recent],
-                             "ackev": self.last_event, "view": self.view.to_wire()})
+                             "ackev": self.last_event, "view": self.view.to_wire(),
+                             "st": [self.station_seq, int(self.station == GUN), self.station_gun, self.turret]})
         ship = self.own
         w = self.world
-        if ship is not None and ship.alive:
+        gun = self._own_gun()
+        if gun is not None:
+            gun.prev_R = gun.R.copy()
+            gunnery.turn(ship, gun, ctl, DT, w.tuning)
+            self._predict_gun(ship, gun, ctl)
+        elif ship is not None and ship.alive and not ship.gunner:
             ship.step(ctl, DT, w.arena)
             self._predict_fire(ship, ctl)
         w.lasers.step(DT, w.arena, [])                   # visual bolts only
+
+    def _man_gun(self, ship, gun) -> None:
+        """Keep our gun up to date: unlike the rest of the scene its condition is
+        the host's latest. It's drawn where its carrier is, though, a little behind."""
+        latest = (self.latest or {}).get(gun.id)
+        if latest is not None:
+            for k in P.SHIP_FIELDS:
+                setattr(gun, k, latest[k])
+        ship.pos = gun.pos.copy()
+        ship.prev_pos = gun.pos.copy()
+
+    def _predict_gun(self, ship, gun, ctl: ControlState) -> None:
+        w = self.world
+        s = gunnery.stats(w.tuning, gun)
+        gun.fire_cooldown = max(0.0, gun.fire_cooldown - DT)
+        if not ctl.fire or gun.fire_cooldown > 0:
+            return
+        pos = gunnery.muzzle(w, gun)
+        vel = w._assisted_aim(ship, pos, s.bolt_speed, s.range) * s.bolt_speed
+        w.lasers.add(pos, vel, ship.id, ship.team, gunnery.bolt_life(s), gun.id)
+        self.shots.append(LaserFired(ship.id, pos, vel))
+        gun.fire_cooldown = s.cooldown
 
     def _predict_fire(self, ship, ctl: ControlState) -> None:
         """Show our own bolts immediately (the host fires the real ones)."""
@@ -274,6 +333,7 @@ class ClientSession:
         speed = laser.speed + ship.speed
         vel = w._assisted_aim(ship, pos, speed) * speed
         w.lasers.add(pos, vel, ship.id, ship.team, laser.life)
+        self.shots.append(LaserFired(ship.id, pos, vel))
         self.fire_cooldown = w.shot_cooldown(ship)
 
     # ---- per frame ---------------------------------------------------------------
@@ -299,7 +359,7 @@ class ClientSession:
         for t, e in self.queued:
             (due if t <= self.render_time else keep).append((t, e))
         self.queued = keep
-        out = []
+        out, self.shots = self.shots, []                 # (so that we hear our own guns)
         w = self.world
         for t, e in due:
             if isinstance(e, LaserFired):
@@ -308,13 +368,22 @@ class ClientSession:
                 age = max(0.0, self.render_time - t)
                 w.lasers.add(w.arena.wrap(e.pos + e.vel * age), e.vel, e.ship_id,
                              w.ships[e.ship_id].team if e.ship_id in w.ships else 0,
-                             max(0.01, w.tuning.laser.life - age))
+                             max(0.01, self._bolt_life(e.ship_id) - age))
             elif isinstance(e, MatchOver):
                 w.over = e
             elif isinstance(e, Hit) and e.kind == "laser":
                 self._remove_bolt_near(e.attacker_id, e.pos)
             out.append(e)
         return out
+
+    def _bolt_life(self, shooter_id: int) -> float:
+        w = self.world
+        gun = w.ships.get(shooter_id)
+        if gun is not None and gun.gunner:
+            gun = w.ships.get(gun.post)
+        if gun is None or not (gun.is_gun or gun.is_turret):
+            return w.tuning.laser.life
+        return gunnery.bolt_life(gunnery.stats(w.tuning, gun))
 
     def _remove_bolt_near(self, owner: int, pos) -> None:
         lz = self.world.lasers
@@ -343,6 +412,7 @@ class ClientSession:
         alpha = 0.0 if span <= 1e-6 else min(1.0, max(0.0, (t - a[0]) / span))
         w = self.world
         arena = w.arena
+        own_gun = self._own_gun()
         for sid, ship in w.ships.items():
             if sid == self.own_id:
                 continue
@@ -355,6 +425,11 @@ class ClientSession:
                 R = lerp_rotation(sa["R"], sb["R"], alpha)
             else:
                 pos, R = sa["pos"], sa["R"]
+            if ship is own_gun:                              # (we turn it ourselves)
+                ship.pos = pos
+                ship.prev_pos = pos.copy()
+                self._man_gun(self.own, ship)
+                continue
             ship.pos, ship.R = pos, R
             ship.snap()
             for k in P.SHIP_FIELDS:

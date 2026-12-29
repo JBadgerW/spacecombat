@@ -4,12 +4,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .ai.bot import CALLSIGNS, DIFFICULTIES, CombatBot, WanderBot
+from .sim import gunnery
 from .sim.rules import FFA, TEAM_COLORS, TEAMS, MatchRules
 from .sim.tuning import Tuning
 from .sim.world import World
 
 CROWD = 8                           # more bots than this take turns to think
 MAX_SHIPS = 8                       # pilots in a match; in co-op, on each side
+
+
+DART, GUN = "dart", "gun"           # what a player can fly (or shoot from)
 
 
 @dataclass
@@ -25,6 +29,8 @@ class MatchSetup:
     coop: bool = False              # team mode only: all players are red, against an all-bot blue
     wingmen: int = 2                # co-op: bots on the players' side ...
     enemies: int = 4                # ... and against them (`bots` isn't used)
+    station: str = DART             # what the player mans at first: DART or GUN ...
+    turret: int = 1                 # ... and which of their carrier's turrets, from the bow (if there is one)
     scenario: str = ""              # its id in scenarios.py ("" = none in particular)
 
     @property
@@ -57,6 +63,8 @@ def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | Non
         color = TEAM_COLORS[team] if team else 0
         player = world.add_ship(player_name, team=team, color=color)
         player.aim_assist = aim_assist
+        if setup.station == GUN:
+            start_in_gun(world, player, setup.turret)
 
     bots = []
     if setup.is_coop:
@@ -68,6 +76,25 @@ def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | Non
     for _ in range(n_bots):
         add_bot(world, bots, setup, avoid_team=setup.player_team if setup.mode == TEAMS else 0)
     return world, player, bots
+
+
+def start_in_gun(world, pilot, turret: int = 1) -> None:
+    """Join the match in a gun: this one of the carrier's turrets if it's free
+    (or the next that is, or the closest ground gun), or any ground gun when
+    there's no carrier. With every gun down, the pilot waits for one."""
+    free = gunnery.free_guns(world, pilot)
+    battery = gunnery.battery(world, pilot.team) if pilot.team else []
+    if not free:
+        if battery or world.guns():
+            pilot.gunner, pilot.alive, pilot.shields = True, False, 0.0
+        return
+    gun = free[0]
+    if battery:
+        wanted = battery[max(0, turret - 1):turret]
+        gun = wanted[0] if wanted and wanted[0] in free else gun
+    else:
+        gun = free[int(world.rng.integers(len(free)))]
+    gunnery.man(world, pilot, gun)
 
 
 def team_counts(world) -> dict[int, int]:

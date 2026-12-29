@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..math3d import attitude, heading_climb
+
 
 @dataclass(frozen=True)
 class Model:
@@ -193,3 +195,16 @@ def _gun() -> Model:
 
 
 GUN = _gun()
+GUN_BASE = Model.build("gun base", GUN.verts[:9], [e for e in GUN.edges.tolist() if max(e) < 9])
+GUN_BARREL = Model.build("gun barrel", GUN.verts[9:], [(0, 1)])
+
+
+def draw_gun(wire, surf, pos, R, color) -> None:
+    """A gun or turret. Its base stays level however high the barrel points."""
+    heading, climb = heading_climb(R[2])
+    if abs(climb) < 1e-6:                        # (guns that run themselves never raise theirs)
+        wire.draw_model(surf, GUN, pos, R, color)
+        return
+    level = attitude(heading, 0.0, 0.0 if R[1][1] > 0 else np.pi)
+    wire.draw_model(surf, GUN_BASE, pos, level, color)
+    wire.draw_model(surf, GUN_BARREL, pos, R, color)
