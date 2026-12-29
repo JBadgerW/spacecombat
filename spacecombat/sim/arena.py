@@ -5,7 +5,8 @@ north-south (z) wrap like the screen in classic 2D arcade games: fly off one
 edge and you come back in over the opposite one. Altitude does not wrap: the
 ground is below you and a ceiling is above (see `ceiling` and `band`: in the
 band just under the ceiling a ship can climb less and less steeply, and at
-the ceiling it levels off).
+the ceiling it levels off). In an arena with a `roof` the ceiling is solid
+instead: nothing slows your climb, and you crash into it like the ground.
 
 Horizontal positions always live in [0, size). Every comparison between two
 positions MUST go through `delta`, which returns the shortest offset between
@@ -19,11 +20,13 @@ WRAP = np.array([True, False, True])      # which axes wrap: x and z, not altitu
 
 
 class Arena:
-    def __init__(self, size: float = 4000.0, ceiling: float = 650.0, band: float = 220.0):
+    def __init__(self, size: float = 4000.0, ceiling: float = 650.0, band: float = 220.0,
+                 roof: bool = False):
         self.size = float(size)
         self.half = self.size / 2.0
         self.ceiling = float(ceiling)
         self.band = float(band)
+        self.roof = bool(roof)
 
     # (wrap and delta run thousands of times a tick, mostly on single points:
     # those get a path that avoids whole-array operations.)

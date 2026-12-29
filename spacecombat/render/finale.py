@@ -104,6 +104,7 @@ class Finale:
         self.effects = Effects(self.arena)
         self.trails: dict = {}
         self.wreck = np.asarray(killed.pos, float)
+        self.up = -1.0 if killed.R[1][1] < 0 else 1.0          # hanging from a roof: look from below
         victim = world.ships[killed.victim_id]
         self.title = f"{victim.name} DESTROYED"
         killer = world.ships.get(killed.killer_id)
@@ -152,14 +153,14 @@ class Finale:
 
         def score(angle):
             d = np.array([math.sin(angle), 0.0, math.cos(angle)])
-            clear = self.world.line_clear(self._camera_pos(angle), self.wreck + np.array([0.0, 60.0, 0.0]))
+            clear = self.world.line_clear(self._camera_pos(angle), self.wreck + np.array([0.0, 60.0 * self.up, 0.0]))
             return abs(float(d @ beam)) + (2.0 if clear else 0.0)
         self.angle = max((base + s * math.radians(a) for a in (45, 60, 75, 90) for s in (1, -1)), key=score)
         # Look a little toward the shot at first, then settle on the wreck.
         self.lean = shot * 110.0
 
     def _camera_pos(self, angle: float) -> np.ndarray:
-        off = np.array([math.sin(angle) * CAM_DIST, CAM_HEIGHT, math.cos(angle) * CAM_DIST])
+        off = np.array([math.sin(angle) * CAM_DIST, CAM_HEIGHT * self.up, math.cos(angle) * CAM_DIST])
         return self.arena.wrap(self.wreck + off)
 
     def view(self) -> tuple[np.ndarray, np.ndarray]:
@@ -234,6 +235,8 @@ class Finale:
                 elif s.kind == "fighter":            # (carriers are slow: they just stop)
                     pos = arena.wrap(pos + R[2] * s.speed * coast)
                     pos[1] = max(pos[1], 20.0)
+                    if arena.roof:
+                        pos[1] = min(pos[1], arena.ceiling - 20.0)
             model = CAPITAL if s.kind == "capital" else DART if s.kind == "fighter" else GUN
             wire.draw_model(surf, model, pos, R, (255, 255, 255) if s.flash and not self.exploded else s.color)
 

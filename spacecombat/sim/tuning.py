@@ -46,6 +46,7 @@ class Tuning:
     arena_size: float = 4000.0             # the base is this wide, both ways (then it wraps)
     ceiling: float = 650.0                 # highest altitude; ships level off here ...
     ceiling_band: float = 220.0            # ... and climb less steeply this far below it
+    roof: bool = False                     # the ceiling is solid: things hang from it, ships crash into it
     view_range_fraction: float = 0.45      # how far you can see, as a fraction of the width
     ship: ShipSpec = field(default_factory=ShipSpec)
     laser: LaserSpec = field(default_factory=LaserSpec)
@@ -77,13 +78,15 @@ class Tuning:
                 changes[key] = dataclasses.replace(spec, **fixed)
             elif key in ("arena_size", "ceiling", "ceiling_band", "view_range_fraction"):
                 changes[key] = float(value)
+            elif key == "roof":
+                changes[key] = bool(value)
             else:
                 print(f"warning: unknown tuning setting ignored: {key}")
         return dataclasses.replace(base, **changes)
 
     def make_arena(self):
         from .arena import Arena
-        return Arena(self.arena_size, self.ceiling, self.ceiling_band)
+        return Arena(self.arena_size, self.ceiling, self.ceiling_band, self.roof)
 
     def to_dict(self) -> dict:
         return dataclasses.asdict(self)

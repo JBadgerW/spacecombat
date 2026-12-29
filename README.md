@@ -88,7 +88,7 @@ stick's throttle lever is ignored until you first move it.
   bunkers. Lasers and missiles stop on them and on the ground, and they block
   missile locks and the guns' line of sight. Use them for cover.
 - **Crashing:** touching the ground or a structure bounces you off it and
-  costs 15 shields for a scrape, up to 60 head on. **PULL UP** flashes, with
+  costs 15 shields for a scrape, up to 60 head on. **PULL UP** (or **DIVE**) flashes, with
   a warning beep, when you'll hit something within about 1.4 seconds.
 - **Ground guns:** 10 orange turrets, some on bunker roofs and some on the
   open ground. Each shoots at any pilot it can see within 1,100 (6 damage a
@@ -183,6 +183,13 @@ After a match, or from the pause menu, **Change Scenario** goes back to step 2.
 | Team Dogfight | versus | red against blue: the most kills wins |
 | Carrier Battle | versus | red against blue: destroy the enemy carrier |
 | Carrier Strike | co-op | all the players together: sink the enemy carrier before the bots sink yours |
+| Cavern Dogfight | versus | everyone for themselves, in the cavern |
+| Cavern Carriers | versus | Carrier Battle in the cavern: Red's carrier is on the floor, Blue's hangs from the roof |
+
+**The cavern** is closed in by a solid roof (violet grid) at 700. Nothing slows
+your climb toward it, and hitting it costs shields like hitting the ground.
+About half of the towers, bunkers and guns hang from it, and hanging guns shoot
+downward. The warning says **DIVE** instead of PULL UP when the way out is down.
 
 In **co-op** all the players are red and blue is all bots, up to 8 pilots a
 side. **Wingmen** are bots on your side (they fly at Normal); **Enemies** are the

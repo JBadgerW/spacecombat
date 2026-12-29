@@ -55,9 +55,10 @@ class CapitalSpec:
     # Turret centres, ship-local (x right, y up, z forward), along its back.
     # The turret's model stands 13 below its centre, on the hull.
     turrets: tuple = ((0.0, 41.0, 110.0), (0.0, 46.5, -10.0), (0.0, 51.0, -190.0))
+    blue_hangs: bool = False         # under a roof: Blue's carrier cruises along it, upside down
     ram_damage: float = 200.0        # to a fighter that flies into the hull
     spawn_side: tuple = (220.0, 420.0)   # fighters launch this far off its beam ...
-    spawn_height: tuple = (160.0, 300.0)  # ... at this altitude
+    spawn_height: tuple = (160.0, 300.0)  # ... this far from the ground (or roof) it's on
 
     def ship_spec(self) -> ShipSpec:
         return ShipSpec(min_speed=self.speed, max_speed=self.speed, pitch_rate=0.0, yaw_rate=0.0,

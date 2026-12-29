@@ -160,8 +160,9 @@ POWERUP_COLORS = {"shield": (100, 220, 255), "rapid": (255, 220, 70), "missiles"
 STRUCTURE_COLOR = (70, 190, 220)
 
 
-def structure_model(half, kind: int) -> Model:
-    """A structure: a box standing on its base (local y = 0 is the ground).
+def structure_model(half, kind: int, hangs: bool = False) -> Model:
+    """A structure: a box standing on its base (local y = 0 is the ground), or
+    hanging from it (then local y = 0 is the roof).
     Towers get a band near the top; bunkers a cross on the roof."""
     hx, hy, hz = (float(v) for v in half)
     h = 2 * hy
@@ -174,6 +175,8 @@ def structure_model(half, kind: int) -> Model:
         edges += [(8, 9), (9, 10), (10, 11), (11, 8)]
     else:
         edges += [(4, 6), (5, 7)]
+    if hangs:
+        verts = [(x, -y, z) for x, y, z in verts]
     return Model.build("structure", verts, edges)
 
 

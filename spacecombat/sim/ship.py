@@ -127,6 +127,11 @@ class Ship:
         return s.min_speed + self.throttle * (s.max_speed - s.min_speed)
 
     @property
+    def up_sign(self) -> float:
+        """-1 for a gun, turret or carrier hanging upside down from a roof, else 1."""
+        return -1.0 if self.R[1, 1] < 0 else 1.0
+
+    @property
     def forward(self) -> np.ndarray:
         return self.R[2]
 
@@ -177,9 +182,9 @@ class Ship:
         self.ang_vel[1] += (turn * s.yaw_rate - self.ang_vel[1]) * k
         heading += self.ang_vel[1] * dt
 
-        # Climb: the stick sets the climb angle; the ceiling caps it.
+        # Climb: the stick sets the climb angle; the ceiling caps it (unless it's solid).
         room = (arena.ceiling - self.pos[1]) / max(arena.band, 1e-6)
-        limit = s.max_climb * max(0.0, min(1.0, room))
+        limit = s.max_climb * (1.0 if arena.roof else max(0.0, min(1.0, room)))
         want = min(max(-1.0, min(1.0, ctl.pitch)) * s.max_climb, limit)
         rate = max(-s.pitch_rate, min(s.pitch_rate, (want - climb) * 4.0))
         self.ang_vel[0] += (rate - self.ang_vel[0]) * k

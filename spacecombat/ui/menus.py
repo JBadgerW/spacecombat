@@ -285,7 +285,7 @@ class JoinMenu(PilotMenu):
         for (ip, port), info in games:
             humans = info.get("humans", "?")
             value = f"{humans} PILOT{'' if humans == 1 else 'S'}"
-            self.items.append(Item(f"{str(info.get('name', '?'))[:12]:<12} {str(info.get('scenario', ''))[:14]}",
+            self.items.append(Item(f"{str(info.get('name', '?'))[:12]:<12} {str(info.get('scenario', ''))[:15]}",
                                    value=lambda v=value: v,
                                    on_select=lambda a=(ip, port): self.app.join(a),
                                    hint=f"{ip}:{port}"))

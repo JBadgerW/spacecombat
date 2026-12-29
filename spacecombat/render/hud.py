@@ -155,7 +155,7 @@ class Hud:
             self._incoming_warning(surf, world, player, w)
         if player.alive and pull_up(world, player):
             if (self.clock % 0.4) < 0.25:
-                self.text(surf, "PULL UP", (cx, cy + 90), WARN, big=True, center=True)
+                self.text(surf, pull_up(world, player), (cx, cy + 90), WARN, big=True, center=True)
 
         if self.damage_flash > 0:
             k = self.damage_flash / 0.35
@@ -483,21 +483,23 @@ class Hud:
             pygame.draw.line(surf, col, (bx - 1, by), (bx + 1, by))
 
 
-_pull_up_memo: list = [None, False]
+_pull_up_memo: list = [None, ""]
 
 
-def pull_up(world, ship, seconds: float = 1.4) -> bool:
-    """True if the ship will hit the ground or a structure within `seconds`
-    flying as it is. (Worked out once per tick: the HUD and sound both ask.)"""
+def pull_up(world, ship, seconds: float = 1.4) -> str:
+    """The warning to show if the ship will hit the ground, a roof or a
+    structure within `seconds` flying as it is, else "". (Worked out once per tick: the HUD and sound both ask.)"""
     key = (id(world), world.tick, ship.id, seconds)
     if _pull_up_memo[0] == key:
         return _pull_up_memo[1]
     move = ship.velocity * seconds
     if ship.pos[1] + move[1] < world.tuning.terrain.clearance:
-        warn = True
+        warn = "PULL UP"
+    elif world.arena.roof and ship.pos[1] + move[1] > world.arena.ceiling - world.tuning.terrain.clearance:
+        warn = "DIVE"
     else:
-        hit, _, _ = world.terrain.segment_hits(world.arena, ship.pos[None, :], move[None, :],
+        hit, _, k = world.terrain.segment_hits(world.arena, ship.pos[None, :], move[None, :],
                                                margin=ship.spec.radius * 0.6, ground=False)
-        warn = bool(hit[0])
+        warn = "" if not hit[0] else "DIVE" if world.terrain.hangs(int(k[0])) else "PULL UP"
     _pull_up_memo[:] = [key, warn]
     return warn

@@ -92,12 +92,15 @@ class World:
 
     def add_capital(self, team: int) -> Ship:
         """A team's capital ship and its turrets. Red's and Blue's start half an
-        arena apart, side on to each other and facing opposite ways."""
+        arena apart, side on to each other and facing opposite ways (and Blue's
+        may hang from the roof, upside down)."""
         L = self.arena.size
         x = 0.25 * L if team == 1 else 0.75 * L
-        R = attitude(0.0 if team == 1 else np.pi, 0.0)
+        hangs = team == 2 and self.arena.roof and self.tuning.capital.blue_hangs
+        R = attitude(0.0 if team == 1 else np.pi, 0.0, np.pi if hangs else 0.0)
+        y = self.tuning.capital.hull_radius
         cap = self.add_ship(f"{TEAM_NAMES[team]} CARRIER", team=team, color=TEAM_COLORS[team],
-                            pos=np.array([x, self.tuning.capital.hull_radius, 0.5 * L]), R=R,
+                            pos=np.array([x, self.arena.ceiling - y if hangs else y, 0.5 * L]), R=R,
                             kind="capital")
         for i, mount in enumerate(self.tuning.capital.turrets):
             tur = self.add_ship(f"{TEAM_NAMES[team]} TURRET {i + 1}", team=team, color=TEAM_COLORS[team],
@@ -212,9 +215,11 @@ class World:
                 off = base.R[0] * side * self.rng.uniform(lo, hi) + base.R[2] * self.rng.uniform(-200, 200)
                 pos = self.arena.wrap(base.pos + off)
                 pos[1] = self.rng.uniform(*spec.spawn_height)
+                if base.up_sign < 0:
+                    pos[1] = self.arena.ceiling - pos[1]
                 if self.terrain.clear(self.arena, pos, ship.spec.radius + 60):
                     break
-            return pos, base.R.copy()
+            return pos, attitude(heading_climb(base.forward)[0], 0.0)      # (always the right way up)
         return self.spawn_point(ship), attitude(float(self.rng.uniform(-np.pi, np.pi)), 0.0)
 
     def spawn_point(self, for_ship: Ship | None = None) -> np.ndarray:
@@ -246,11 +251,12 @@ class World:
         keep_out = [(float(s.pos[0]), float(s.pos[2]), clear) for s in self.ships.values() if s.is_capital]
         self.terrain = Terrain.generate(self.rng, self.arena, self.tuning.terrain, keep_out,
                                         self._lanes())
-        for i, site in enumerate(self.terrain.gun_sites(self.rng, self.arena, self.tuning.guns, keep_out,
-                                                          self._lanes())):
+        sites = self.terrain.gun_sites(self.rng, self.arena, self.tuning.guns, keep_out,
+                                       self._lanes(), self.tuning.terrain.hanging)
+        for i, (site, hangs) in enumerate(sites):
             heading = float(self.rng.uniform(-np.pi, np.pi))
             self.add_ship(f"GUN {i + 1}", team=GUN_TEAM, color=GUN_COLOR, pos=site,
-                          R=attitude(heading, 0.0), kind="gun")
+                          R=attitude(heading, 0.0, np.pi if hangs else 0.0), kind="gun")
         for s in self.ships.values():                  # nobody starts inside a structure
             if s.is_fighter and not self.terrain.clear(self.arena, s.pos, s.spec.radius + 60):
                 s.pos, s.R = self._spawn_pose(s)
@@ -269,7 +275,7 @@ class World:
         return ~hit
 
     def _crashes(self, ships: list, events: list) -> None:
-        """Fighters that hit the ground or a structure bounce off it and take
+        """Fighters that hit the ground, a roof or a structure bounce off it and take
         damage: a glancing scrape a little, a head-on hit a lot."""
         spec = self.tuning.terrain
         for ship in ships:
@@ -277,6 +283,9 @@ class World:
                 continue
             if ship.pos[1] < spec.clearance:
                 k, n, depth = -1, np.array([0.0, 1.0, 0.0]), spec.clearance - float(ship.pos[1])
+            elif self.arena.roof and ship.pos[1] > self.arena.ceiling - spec.clearance:
+                k, n = -2, np.array([0.0, -1.0, 0.0])
+                depth = float(ship.pos[1]) - (self.arena.ceiling - spec.clearance)
             else:
                 hit = self.terrain.push_out(self.arena, ship.pos, ship.spec.radius * 0.8)
                 if hit is None:
@@ -289,8 +298,10 @@ class World:
                 out = f - 2 * (f @ n) * n
                 heading, climb = heading_climb(out / max(float(np.linalg.norm(out)), 1e-9))
                 if n[1] > 0.5:
-                    climb = max(climb, 0.25)           # off the ground (or a roof): climbing away
-                ship.R = attitude(heading, min(climb, ship.spec.max_climb))
+                    climb = max(climb, 0.25)           # off the ground (or a structure's top): climbing away
+                elif n[1] < -0.5:
+                    climb = min(climb, -0.25)          # off a roof or the underside of something: diving away
+                ship.R = attitude(heading, max(-ship.spec.max_climb, min(climb, ship.spec.max_climb)))
                 ship.ang_vel[:] = 0.0
             key = (ship.id, -2 - k)
             if key not in self._ram_cooldowns:
@@ -310,7 +321,7 @@ class World:
         spec = self.tuning.powerup
         caps = [s.pos for s in self.ships.values() if s.is_capital]
         lanes = self._lanes()
-        low, high = 70.0, 0.6 * self.arena.ceiling
+        low, high = 70.0, self.arena.ceiling - 70.0 if self.arena.roof else 0.6 * self.arena.ceiling
         pos = self.arena.random_point(self.rng, low, high)
         for _ in range(30):
             near_cap = caps and float(self.arena.distance(pos, np.array(caps)).min()) <= spec.clearance
@@ -359,6 +370,8 @@ class World:
         for kind, amount, side in drops:
             base = ship.pos.copy()
             base[1] = max(base[1], spec.radius)      # clear of the ground
+            if self.arena.roof:
+                base[1] = min(base[1], self.arena.ceiling - spec.radius)
             pos = self.arena.wrap(base + ship.R[0] * np.array([1.0, 0.0, 1.0]) * side * 25.0)
             if not self.terrain.clear(self.arena, pos, spec.radius / 2):
                 pos = base                           # side by side, unless a structure is in the way
@@ -701,8 +714,8 @@ class World:
                 continue
             rel = self.arena.delta(tur.pos, e.pos)
             d = float(np.linalg.norm(rel))
-            if least <= d < best_d and rel[1] > -0.15 * d and self.line_clear(tur.pos, e.pos):
-                best, best_d = (e, rel), d           # (the hull blocks shots at anything lower)
+            if least <= d < best_d and rel[1] * tur.up_sign > -0.15 * d and self.line_clear(tur.pos, e.pos):
+                best, best_d = (e, rel), d           # (the hull blocks shots at anything behind it)
         return best
 
     def _turret_missile(self, tur: Ship, dt: float, events: list) -> None:
@@ -754,7 +767,7 @@ class World:
         aim = lead_point(rel, e.velocity, spec.turret_bolt_speed)
         aim = aim / max(float(np.linalg.norm(aim)), 1e-9) + self.rng.normal(size=3) * spec.turret_error
         aim /= float(np.linalg.norm(aim))
-        tur.R = attitude(heading_climb(aim)[0], 0.0)           # swing round to face it
+        tur.R = attitude(heading_climb(aim)[0], 0.0, 0.0 if tur.up_sign > 0 else np.pi)           # swing round to face it
         vel = aim * spec.turret_bolt_speed
         self.lasers.add(tur.pos, vel, tur.id, tur.team, spec.turret_range / spec.turret_bolt_speed + 0.05)
         events.append(LaserFired(tur.id, tur.pos.copy(), vel))
@@ -766,14 +779,14 @@ class World:
         gun.fire_cooldown -= dt
         if gun.fire_cooldown > 0:
             return
-        muzzle = gun.pos + np.array([0.0, spec.radius * 0.4, 0.0])
+        muzzle = gun.pos + np.array([0.0, spec.radius * 0.4 * gun.up_sign, 0.0])
         best, best_d = None, spec.range
         for e in self.enemies_of(gun):
             if not e.is_fighter or e.invulnerable > 0:
                 continue
             rel = self.arena.delta(muzzle, e.pos)
             d = float(np.linalg.norm(rel))
-            if d < best_d and rel[1] > -0.1 * d and self.line_clear(muzzle, e.pos):
+            if d < best_d and rel[1] * gun.up_sign > -0.1 * d and self.line_clear(muzzle, e.pos):
                 best, best_d = (e, rel), d
         if best is None:
             gun.fire_cooldown = 0.25
@@ -782,7 +795,7 @@ class World:
         aim = lead_point(rel, e.velocity, spec.bolt_speed)
         aim = aim / max(float(np.linalg.norm(aim)), 1e-9) + self.rng.normal(size=3) * spec.error
         aim /= float(np.linalg.norm(aim))
-        gun.R = attitude(heading_climb(aim)[0], 0.0)           # swing round to face it
+        gun.R = attitude(heading_climb(aim)[0], 0.0, 0.0 if gun.up_sign > 0 else np.pi)           # swing round to face it
         self.lasers.add(muzzle, aim * spec.bolt_speed, gun.id, gun.team, spec.range / spec.bolt_speed + 0.05)
         events.append(LaserFired(gun.id, muzzle.copy(), aim * spec.bolt_speed))
         gun.fire_cooldown = spec.cooldown * float(self.rng.uniform(0.8, 1.25))

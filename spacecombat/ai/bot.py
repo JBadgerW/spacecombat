@@ -75,7 +75,7 @@ TAIL_RANGE = 800.0        # an enemy this close behind, aiming at us, is a threa
 TAIL_CONE = 0.25          # radians
 STALEMATE_TIME = 4.0      # seconds of close turning fight before extending
 EXTEND_TIME = 2.9         # seconds of running straight out before re-engaging
-FLOOR = 55.0              # bots keep at least this much air under them
+FLOOR = 55.0              # bots keep at least this much air under them (and over them, under a roof)
 LOOK_AHEAD = 1.1          # seconds: how far ahead they check for structures
 
 
@@ -112,7 +112,7 @@ def _structure_ahead(world, ship, memo: dict | None):
 
 
 def terrain_safety(world, ship, ctl: ControlState, memo: dict | None = None) -> ControlState:
-    """Override the stick when the ground or a structure is coming up."""
+    """Override the stick when the ground, a roof or a structure is coming up."""
     spec = ship.spec
     _, climb = heading_climb(ship.forward)
     alt = float(ship.pos[1])
@@ -122,18 +122,28 @@ def terrain_safety(world, ship, ctl: ControlState, memo: dict | None = None) -> 
         sink = ship.speed * (-climb) * (-climb / spec.pitch_rate) * 0.6 + ship.speed * -climb * 0.15
     lowest = (FLOOR - (alt - sink)) / 200.0          # -1 well clear .. 0 at the floor .. + below it
     pitch = max(ctl.pitch, max(-1.0, min(1.0, lowest * 2 if lowest > 0 else lowest)))
+    arena = world.arena
+    if arena.roof:                                   # the same, upside down
+        rise = 0.0
+        if climb > 0 and spec.pitch_rate:
+            rise = ship.speed * climb * (climb / spec.pitch_rate) * 0.6 + ship.speed * climb * 0.15
+        highest = (FLOOR - (arena.ceiling - alt - rise)) / 200.0
+        pitch = min(pitch, -max(-1.0, min(1.0, highest * 2 if highest > 0 else highest)))
     yaw, throttle = ctl.yaw + ctl.roll, ctl.throttle
 
     terrain = world.terrain
     ahead = _structure_ahead(world, ship, memo)
     if ahead is not None:
         k, dist = ahead
-        if terrain.top(k) + 45.0 < min(alt + dist * 0.45, world.arena.ceiling - 20.0):
+        if not terrain.hangs(k) and terrain.top(k) + 45.0 < min(
+                alt + dist * 0.45, arena.ceiling - (FLOOR if arena.roof else 20.0)):
             pitch = 1.0                                            # climb over it
+        elif terrain.hangs(k) and terrain.bottom(k) - 45.0 > max(alt - dist * 0.45, FLOOR):
+            pitch = -1.0                                           # dive under it
         else:                                                      # turn away from it
             rel = world.arena.delta(ship.pos, terrain.center[k])
             yaw = -1.0 if float(rel @ ship.R[0]) > 0 else 1.0
-            pitch = max(pitch, 0.0)
+            pitch = min(pitch, 0.0) if terrain.hangs(k) else max(pitch, 0.0)
             throttle = -1.0
     return replace(ctl, pitch=pitch, yaw=max(-1.0, min(1.0, yaw)), roll=0.0, throttle=throttle)
 

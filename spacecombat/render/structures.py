@@ -16,8 +16,10 @@ from .wire import WireRenderer, fade
 
 class StructureSet:
     def __init__(self, terrain):
-        self.base = terrain.center * np.array([1.0, 0.0, 1.0])          # footprint centres
-        models = [structure_model(terrain.half[k], int(terrain.kind[k])) for k in range(len(terrain))]
+        hangs = [terrain.hangs(k) for k in range(len(terrain))]
+        self.base = terrain.center.copy()                    # footprint centres, on the ground or roof
+        self.base[:, 1] = [terrain.top(k) if h else 0.0 for k, h in enumerate(hangs)]
+        models = [structure_model(terrain.half[k], int(terrain.kind[k]), h) for k, h in enumerate(hangs)]
         self.radius = np.array([m.radius for m in models])
         # Every edge, as local endpoints and the structure it belongs to.
         a = [m.verts[m.edges[:, 0]] for m in models]

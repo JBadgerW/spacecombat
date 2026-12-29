@@ -4,7 +4,8 @@ Grid lines run east-west and north-south at a spacing that divides the
 arena evenly, so the grid wraps seamlessly at the edges. It's what shows
 your speed, height and heading when nothing else is near. Only lines
 within reach of the camera are drawn, cut into short pieces so each piece
-can fade with its distance like everything else.
+can fade with its distance like everything else. An arena with a solid roof
+gets a second grid across it, in another colour.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from .camera import Camera, clip_segments
 
 GROUND_COLOR = (40, 120, 90)
 HORIZON_COLOR = (35, 90, 70)
+ROOF_COLOR = (120, 105, 205)
 TARGET_SPACING = 250.0
 REACH = 1600.0
 
@@ -30,7 +32,7 @@ class GroundGrid:
         a = np.linspace(0.0, 2 * math.pi, 73)
         self.horizon = np.column_stack((np.sin(a), np.zeros_like(a), np.cos(a)))
 
-    def segments(self, cam_pos: np.ndarray, reach: float) -> tuple[np.ndarray, np.ndarray]:
+    def segments(self, cam_pos: np.ndarray, reach: float, height: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
         """Camera-relative grid pieces near the camera: (starts (N,3), ends (N,3))."""
         S, PIECE = self.spacing, self.piece
         steps = int(math.ceil(2 * reach / PIECE)) + 2
@@ -44,7 +46,7 @@ class GroundGrid:
             p = np.zeros((len(offs), steps, 3))
             p[:, :, axis] = t[None, :]
             p[:, :, across] = offs[:, None]
-            p[:, :, 1] = -cam_pos[1]
+            p[:, :, 1] = height - cam_pos[1]
             p = p.reshape(-1, 3)
             e = p.copy()
             e[:, axis] += PIECE
@@ -52,10 +54,11 @@ class GroundGrid:
             ends.append(e)
         return np.concatenate(starts), np.concatenate(ends)
 
-    def draw(self, surf: pygame.Surface, camera: Camera) -> int:
-        self._draw_horizon(surf, camera)
+    def draw(self, surf: pygame.Surface, camera: Camera, height: float = 0.0, color=GROUND_COLOR) -> int:
+        if height == 0.0:
+            self._draw_horizon(surf, camera)
         reach = min(REACH, camera.view_range)
-        a, b = self.segments(camera.pos, reach)
+        a, b = self.segments(camera.pos, reach, height)
         dist = np.linalg.norm((a + b) / 2, axis=1)
         near = dist < reach
         a, b, dist = a[near], b[near], dist[near]
@@ -73,7 +76,7 @@ class GroundGrid:
                 continue
             if max(x0, x1) < 0 or min(x0, x1) > w or max(y0, y1) < 0 or min(y0, y1) > h:
                 continue
-            line(surf, (int(GROUND_COLOR[0] * k), int(GROUND_COLOR[1] * k), int(GROUND_COLOR[2] * k)),
+            line(surf, (int(color[0] * k), int(color[1] * k), int(color[2] * k)),
                  (x0, y0), (x1, y1))
             drawn += 1
         return drawn

@@ -27,7 +27,7 @@ LIMITS = ("score_limit", "time_limit_min")
 @dataclass(frozen=True)
 class Scenario:
     id: str
-    name: str                       # at most 14 letters, to fit its tile
+    name: str                       # at most 15 letters, to fit its tile
     goal: str                       # one line
     sides: str
     options: tuple                  # MatchSetup fields the player may change, in screen order
@@ -54,6 +54,12 @@ class Scenario:
         return {k: getattr(setup, k) for k in self.options}
 
 
+# A closed-in arena: half of the structures and guns hang from a solid roof.
+CAVERN = {"roof": True, "ceiling": 700.0,
+          "terrain": {"hanging": 0.5, "towers": 44, "tower_height": (140.0, 420.0),
+                      "bunkers": 26, "bunker_height": (30.0, 110.0)},
+          "guns": {"count": 12}}
+
 SCENARIOS = [
     Scenario("dogfight", "DOGFIGHT", "EVERY PILOT FOR THEMSELVES: SHOOT DOWN THE MOST SHIPS", SOLO,
              ("bots", "difficulty", *LIMITS, "powerups"), art="dogfight"),
@@ -65,6 +71,12 @@ SCENARIOS = [
     Scenario("strike", "CARRIER STRIKE", "ALL PILOTS TOGETHER: SINK THE ENEMY CARRIER BEFORE THEY SINK YOURS", COOP,
              ("wingmen", "enemies", "difficulty", *LIMITS, "powerups"), art="strike",
              capitals=True, defaults={"score_limit": 0}),
+    Scenario("cavern", "CAVERN DOGFIGHT", "EVERY PILOT FOR THEMSELVES, BETWEEN THE FLOOR AND A SOLID ROOF", SOLO,
+             ("bots", "difficulty", *LIMITS, "powerups"), art="cavern", tuning=CAVERN),
+    Scenario("cavern_carriers", "CAVERN CARRIERS", "RED'S CARRIER IS ON THE FLOOR, BLUE'S HANGS FROM THE ROOF: DESTROY THE ENEMY'S",
+             VERSUS, ("player_team", "bots", "difficulty", *LIMITS, "powerups"), art="cavern_carriers",
+             capitals=True, defaults={"score_limit": 0, "bots": 5},
+             tuning={**CAVERN, "capital": {"blue_hangs": True}}),
 ]
 BY_ID = {s.id: s for s in SCENARIOS}
 

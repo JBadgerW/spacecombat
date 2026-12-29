@@ -33,7 +33,7 @@ from .render.effects import Effects
 from .render.finale import CHAIN_TIME, Finale, Recorder, carrier_killed
 from .render import vecfont
 from .render.glow import Glow
-from .render.grid import GroundGrid
+from .render.grid import ROOF_COLOR, GroundGrid
 from .render.hud import DANGER, HUD_DIM, pull_up
 from .render.models import CAPITAL, DART, GUN, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS
 from .render.structures import StructureSet
@@ -149,6 +149,7 @@ class Game:
         self.finale: Finale | None = None
         self._over: MatchOver | None = None      # the result, until the menu shows it
         self.grid = GroundGrid(arena.size)
+        self.roof_grid = GroundGrid(arena.size) if arena.roof else None
         self.hud.feed.clear()
         self.hud.killed_by = ""
         self.acc = 0.0
@@ -456,8 +457,7 @@ class Game:
         cam_pos, cam_R = pilot_camera(world.arena, *poses[viewer.id],
                                       *((CHASE_BACK, CHASE_UP) if chase else ()))
         self.camera.set_view(cam_pos, cam_R)
-        self.sky.draw(surf, self.camera)
-        self.grid.draw(surf, self.camera)
+        self.draw_surroundings(surf)
         self.wire.lines_drawn = 0
         self.draw_structures(surf)
         for ship in world.ships.values():
@@ -510,8 +510,7 @@ class Game:
                 self.audio.finale_blast()
             elif stage > 0:
                 self.audio.explosion()
-        self.sky.draw(surf, self.camera)
-        self.grid.draw(surf, self.camera)
+        self.draw_surroundings(surf)
         self.wire.lines_drawn = 0
         self.draw_structures(surf)
         fin.draw(surf, self.wire, self.draw_bolts)
@@ -524,6 +523,14 @@ class Game:
             if fin.done:
                 self.show_result()
         self.present(surf)
+
+    def draw_surroundings(self, surf):
+        """The ground, and the sky or the roof."""
+        if self.roof_grid is None:
+            self.sky.draw(surf, self.camera)
+        self.grid.draw(surf, self.camera)
+        if self.roof_grid is not None:
+            self.roof_grid.draw(surf, self.camera, self.world.arena.ceiling, ROOF_COLOR)
 
     def draw_structures(self, surf):
         terrain = self.world.terrain

@@ -275,7 +275,7 @@ class VisorHud(Hud):
             if player.incoming:
                 self._missile_alarm(surf, world, player)
             if pull_up(world, player):
-                self._alarm(surf, "PULL UP", A.mid(0, 136), WARN, 18, (self.clock % 0.4) < 0.25)
+                self._alarm(surf, pull_up(world, player), A.mid(0, 136), WARN, 18, (self.clock % 0.4) < 0.25)
             if player.overheated:
                 self._put(surf, "GUNS LOCKED", A.mid(0, 162), DANGER, 10, "c")
 

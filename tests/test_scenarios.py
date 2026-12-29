@@ -16,7 +16,7 @@ STRIKE = BY_ID["strike"]
 
 @pytest.mark.parametrize("sc", SCENARIOS, ids=lambda s: s.id)
 def test_every_scenario_builds(sc):
-    assert sc.art in art.PICTURES and len(sc.name) <= 14
+    assert sc.art in art.PICTURES and len(sc.name) <= 15
     setup = sc.setup()
     assert all(hasattr(setup, name) for name in sc.options)
     w, p, bots = build_match(setup, "ME", seed=2)

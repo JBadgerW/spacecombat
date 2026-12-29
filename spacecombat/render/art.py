@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pygame
 
-from .models import CAPITAL, DART, PALETTE
+from .models import CAPITAL, DART, PALETTE, STRUCTURE_COLOR, structure_model
 from .vecfont import STROKES
 
 GREEN, RED, BLUE, YELLOW, MAGENTA, CYAN = (PALETTE[i] for i in (0, 1, 2, 3, 4, 5))
@@ -46,6 +46,18 @@ def _line(a, b, color, dashes: int = 0):
     return _path(np.linspace(a, b, 2 * dashes if dashes else 2), color, dashed=bool(dashes))
 
 
+def _block(x, z, half, height: float, roof: float, kind: int = 0, hangs: bool = False):
+    """A structure standing at -roof, or hanging from +roof."""
+    m = structure_model((half, height / 2, half), kind, hangs)
+    return _put(m, STRUCTURE_COLOR, (x, roof if hangs else -roof, z))
+
+
+def _slab(r: float, y: float, color):
+    return _path([(-r, y, -r), (r, y, -r), (r, y, r), (-r, y, r)], color, closed=True)
+
+
+ROOF = (120, 110, 190)
+FLOOR = (55, 150, 110)
 H = math.pi / 2
 PICTURES = {
     "ship": [_put(DART, GREEN)],
@@ -66,6 +78,14 @@ PICTURES = {
                  for x, z in ((-150, 90), (-165, -40), (150, 40), (120, 170))]
               + [_line((s * 125, 60, z), (s * 30, -15, z * 0.4), GREEN, dashes=5)
                  for s, z in ((-1, 60), (1, 30))],
+    "cavern": [_slab(75, -50, FLOOR), _slab(75, 50, ROOF),
+               _block(-45, 40, 11, 70, 50), _block(40, -45, 13, 45, 50),
+               _block(45, 35, 11, 72, 50, hangs=True), _block(-35, -40, 14, 50, 50, hangs=True),
+               _put(DART, GREEN, (-10, -8, 5), heading=0.9, bank=0.4),
+               _put(DART, YELLOW, (30, 12, -8), heading=1.2, scale=0.8)],
+    "cavern_carriers": [_slab(230, -130, FLOOR), _slab(230, 130, ROOF),
+                        _put(CAPITAL, RED, (-80, -85, 0), scale=0.8),
+                        _put(CAPITAL, BLUE, (80, 85, 0), heading=math.pi, bank=math.pi, scale=0.8)],
 }
 
 

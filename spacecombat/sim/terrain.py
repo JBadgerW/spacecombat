@@ -6,6 +6,8 @@ ground), they block missile locks and line of sight, and flying into one, or
 into the ground, bounces you off and costs shields: a scrape a little, a
 head-on hit a lot.
 
+In an arena with a roof some structures, and some guns, hang from it instead.
+
 Ground guns are Ships of kind "gun" (so targeting, radar, hits, missiles and
 scoring all treat them like any other enemy): they don't move, they shoot at
 any pilot in range they can see, and they're rebuilt a while after being
@@ -32,6 +34,7 @@ class TerrainSpec:
     bunkers: int = 22                    # low, wide structures
     bunker_half: tuple = (55.0, 120.0)
     bunker_height: tuple = (30.0, 85.0)
+    hanging: float = 0.0                 # under a roof: this fraction of structures and guns hangs from it
     gap: float = 150.0                   # at least this much open ground between structures
     keep_clear: float = 480.0            # no structures this close to a team base
     crash_damage: float = 15.0           # hitting the ground or a structure: a scrape ...
@@ -60,7 +63,8 @@ class GunSpec:
 
 class Terrain:
     """Every structure, as axis-aligned boxes: centres (N,3) and half sizes (N,3).
-    A box stands on the ground, so its centre's height is its half height."""
+    A box stands on the ground, so its centre's height is its half height,
+    or hangs from the roof."""
 
     def __init__(self, center: np.ndarray | None = None, half: np.ndarray | None = None,
                  kind: np.ndarray | None = None):
@@ -74,6 +78,12 @@ class Terrain:
 
     def top(self, k: int) -> float:
         return float(self.center[k, 1] + self.half[k, 1])
+
+    def bottom(self, k: int) -> float:
+        return float(self.center[k, 1] - self.half[k, 1])
+
+    def hangs(self, k: int) -> bool:
+        return self.bottom(k) > 1.0
 
     # ---- building -----------------------------------------------------------
     @staticmethod
@@ -93,7 +103,9 @@ class Terrain:
                     hz = hx * float(rng.uniform(0.85, 1.15) if kind == 0 else rng.uniform(0.5, 1.4))
                     h = float(rng.uniform(*height_range))
                     x, z = rng.uniform(0.0, L, size=2)
-                    c = np.array([x, h / 2, z])
+                    # (No random number is drawn without a roof: old seeds keep their layouts.)
+                    up = arena.roof and spec.hanging > 0 and rng.random() < spec.hanging
+                    c = np.array([x, arena.ceiling - h / 2 if up else h / 2, z])
                     hv = np.array([hx, h / 2, hz])
                     if _fits(arena, c, hv, centers, halves, spec.gap, keep_out, lanes):
                         centers.append(c)
@@ -105,25 +117,30 @@ class Terrain:
 
     def gun_sites(self, rng: np.random.Generator, arena, spec: GunSpec,
                   keep_out: list[tuple[float, float, float]] = (),
-                  lanes: list[tuple[float, float]] = ()) -> list[np.ndarray]:
-        """Where the guns go: on bunker roofs, and out on the open ground."""
+                  lanes: list[tuple[float, float]] = (), hanging: float = 0.0) -> list[tuple]:
+        """Where the guns go: on bunkers, and out on the open ground (or roof).
+        Returns (position, whether it hangs upside down)."""
         sites = []
         bunkers = [k for k in range(len(self)) if self.kind[k] == 1]
         rng.shuffle(bunkers)
         on_roofs = min(len(bunkers), int(round(spec.count * spec.on_bunkers)))
         for k in bunkers[:on_roofs]:
             c = self.center[k]
-            sites.append(np.array([c[0], self.top(k) + spec.radius * 0.6, c[2]]))
+            up = self.hangs(k)
+            y = self.bottom(k) - spec.radius * 0.6 if up else self.top(k) + spec.radius * 0.6
+            sites.append((np.array([c[0], y, c[2]]), up))
         while len(sites) < spec.count:
+            up = arena.roof and hanging > 0 and bool(rng.random() < hanging)
+            y = arena.ceiling - spec.radius * 0.6 if up else spec.radius * 0.6
             for _attempt in range(40):
-                p = arena.random_point(rng, spec.radius * 0.6, spec.radius * 0.6)
+                p = arena.random_point(rng, y, y)
                 if (self.clear(arena, p, spec.radius + 60)
-                        and all(float(np.linalg.norm(arena.delta(p, q))) > 300 for q in sites)
+                        and all(float(np.linalg.norm(arena.delta(p, q))) > 300 for q, _ in sites)
                         and all(np.hypot(*arena.delta(p, np.array([x, p[1], z]))[[0, 2]]) > r
                                 for x, z, r in keep_out)
                         and not in_lane(arena, p, lanes, spec.radius)):
                     break
-            sites.append(p)
+            sites.append((p, up))
         return sites
 
     def to_wire(self) -> list:
@@ -169,11 +186,12 @@ class Terrain:
     def segment_hits(self, arena, starts: np.ndarray, moves: np.ndarray, margin: float = 0.0,
                      ground: bool = True):
         """Swept test of many segments (start, start + move) against every
-        structure (grown by `margin`) and, if `ground`, the ground plane.
+        structure (grown by `margin`) and, if `ground`, the ground plane and
+        any roof.
 
         Returns (hit (M,), t (M,), index (M,)): t in [0, 1] is how far along
         each segment it first touches something; index is the structure it
-        touches, or -1 for the ground (or no hit).
+        touches, or -1 for the ground or roof (or no hit).
         """
         m = len(starts)
         t = np.full(m, np.inf)
@@ -183,6 +201,10 @@ class Terrain:
             below = y0 + dy < 0
             tg = np.where(y0 <= 0, 0.0, y0 / np.where(np.abs(dy) > 1e-12, -dy, 1e-12))
             t = np.where(below, np.clip(tg, 0.0, 1.0), t)
+            if arena.roof:
+                left = arena.ceiling - margin - starts[:, 1]
+                tr = np.where(left <= 0, 0.0, left / np.where(np.abs(dy) > 1e-12, dy, 1e-12))
+                t = np.where(dy > left, np.minimum(t, np.clip(tr, 0.0, 1.0)), t)
         if len(self) and m:
             rel = arena.delta(self.center[None, :, :], starts[:, None, :])    # (M,N,3) centre -> start
             half = self.half[None, :, :] + margin
