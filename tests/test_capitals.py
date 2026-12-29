@@ -339,7 +339,9 @@ def test_carriers_never_come_closer_than_they_start():
         gaps.append(float(w.arena.distance(red.pos, blue.pos)))
     assert min(gaps) >= start - 1e-6
     assert max(gaps) > w.arena.size * 0.7                # as far apart as the arena allows
-    assert red.pos[0] == x and abs(w.arena.delta(red.pos, np.array([x, 0, w.arena.size / 2]))[2]) < 1
+    # Back where it started, to within the last half-second step.
+    assert red.pos[0] == x and (abs(w.arena.delta(red.pos, np.array([x, 0, w.arena.size / 2]))[2])
+                                < w.tuning.capital.speed * 0.5 + 1e-6)
 
 
 def test_nothing_is_built_in_the_carriers_way():
@@ -361,12 +363,13 @@ def test_turrets_ride_along_even_while_destroyed():
     w, red, blue = capital_world()
     dead, live = w.turrets_of(1)[:2]
     w.damage(dead, 1e6, 0, dead.pos, "missile", [])
-    start = red.pos.copy()
+    start, farthest = red.pos.copy(), 0.0
     for t in range(500):
         w.step({}, 0.5)
+        farthest = max(farthest, np.linalg.norm(w.arena.delta(start, red.pos)))
         for tur in (dead, live):
             assert np.allclose(w.arena.delta(red.pos, tur.pos), tur.mount @ red.R)
-    assert dead.alive and np.linalg.norm(w.arena.delta(start, red.pos)) > 500
+    assert dead.alive and farthest > 500
     assert np.allclose(live.velocity, red.velocity) and np.linalg.norm(live.velocity) > 0
 
 

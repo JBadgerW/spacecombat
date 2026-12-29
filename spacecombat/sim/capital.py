@@ -35,7 +35,7 @@ class CapitalSpec:
     hull: float = 1250.0             # hit points
     laser_armor: float = 0.25        # fraction of laser damage that gets through the hull
                                      # (3 a bolt); missiles do full damage (45)
-    speed: float = 20.0              # always straight ahead (0 = landed)
+    speed: float = 30.0              # always straight ahead (0 = landed)
     lane_half: float = 170.0         # half the width of the lane kept clear for it
     turret_range: float = 1100.0
     turret_cooldown: float = 1.2     # seconds between shots, per turret
