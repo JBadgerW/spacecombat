@@ -66,7 +66,8 @@ DIFFICULTIES = {
 }
 
 CALLSIGNS = ["VIPER", "RAVEN", "NOVA", "KESTREL", "ZEPHYR", "COMET", "TALON", "ORBIT",
-             "SABRE", "HALO", "EMBER", "GHOST"]
+             "SABRE", "HALO", "EMBER", "GHOST", "COBRA", "FALCON", "JACKAL", "LYNX",
+             "MANTIS", "ONYX", "QUASAR", "WRAITH"]
 
 AVOID_TIME = 1.2          # look this many seconds ahead for collisions
 AVOID_MISS = 75.0         # a predicted pass closer than this is a collision
@@ -267,7 +268,15 @@ class CombatBot:
         others, positions = world.alive_positions()
         offsets = arena.delta(ship.pos, positions)
         near = np.einsum("ij,ij->i", offsets, offsets) < 1000.0 ** 2
-        for j in np.nonzero(near)[0]:
+        near = np.nonzero(near)[0]
+        if len(near):                # a quick look at all of them picks out the ones worth a close one
+            vrel = np.array([others[j].velocity for j in near]) - ship.velocity
+            rel = offsets[near]
+            t = -np.einsum("ij,ij->i", rel, vrel) / np.maximum(np.einsum("ij,ij->i", vrel, vrel), 1e-6)
+            miss = np.linalg.norm(rel + vrel * t[:, None], axis=1)
+            close = (t > -0.01) & (t < AVOID_TIME + 0.01) & (miss < AVOID_MISS + 0.01)
+            near = [j for j, c in zip(near, close) if c or others[j].is_capital]
+        for j in near:
             other = others[j]
             if other is ship:
                 continue

@@ -25,7 +25,15 @@ class Arena:
         self.ceiling = float(ceiling)
         self.band = float(band)
 
+    # (wrap and delta run thousands of times a tick, mostly on single points:
+    # those get a path that avoids whole-array operations.)
     def wrap(self, p: np.ndarray) -> np.ndarray:
+        if p.shape == (3,) and p.dtype == float:
+            size, out = self.size, p.copy()
+            for i in (0, 2):
+                v = p[i] % size
+                out[i] = 0.0 if v >= size else v
+            return out
         w = np.mod(p, self.size)
         # np.mod can return exactly `size` for tiny negative inputs; fold it to 0.
         w = np.where(w >= self.size, 0.0, w)
@@ -38,6 +46,11 @@ class Arena:
     def delta(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         """Shortest vector from a to b across the wrap. Works on any broadcastable (...,3)."""
         d = b - a
+        if d.shape == (3,) and d.dtype == float:
+            size, half = self.size, self.half
+            d[0] = (d[0] + half) % size - half
+            d[2] = (d[2] + half) % size - half
+            return d
         return np.where(WRAP, np.mod(d + self.half, self.size) - self.half, d)
 
     def distance(self, a: np.ndarray, b: np.ndarray) -> float | np.ndarray:
