@@ -24,7 +24,7 @@ See [Standalone builds](#standalone-builds) for first-run tips.
     .venv/bin/pip install -e .[dev]
     .venv/bin/python -m spacecombat          # title screen
     .venv/bin/python -m spacecombat --quick  # straight into a match with your last settings
-                                             # (also --bots N, --difficulty ace, --teams)
+                                             # (also --scenario strike, --bots N, --difficulty ace)
     .venv/bin/python -m pytest
 
 ## Standalone builds
@@ -111,7 +111,7 @@ stick's throttle lever is ignored until you first move it.
   takes 5 seconds, and each further overheat doubles that (10, 20, 40...)
   until you're destroyed. Let go before the HEAT bar fills and they never
   lock. Bots' guns heat up too, but they hold their fire in time.
-- **Aim assist** (title screen: Off / Low / High, default High): a bolt
+- **Aim assist** (Off / Low / High, default High; set it before choosing a scenario): a bolt
   fired within 2.6 deg (Low) or 5 deg (High) of an enemy's lead point is
   steered onto it. Those angles are for your slowest speed; they shrink
   steadily to half at full throttle, so slow down for an easier shot. It's
@@ -159,11 +159,39 @@ The **visor** (the default) frames your gunsight and puts everything around it:
 crosshair and a console with the radar. Switch in Options at any time, even in
 the middle of a match.
 
-## Single player
+## Starting a game
 
-Title screen -> Single Player: free-for-all or teams (red vs blue), 1-7 bots
-(8 ships in all), a score limit and an optional time limit. Settings are
-remembered. Difficulty:
+The title screen has three tiles: **Single Player**, **Host LAN Game** and
+**Join LAN Game** (Controls, Options and Quit are underneath). Pick one and:
+
+1. **Get ready:** set your pilot name and aim assist. A host also sees this
+   computer's address and can change the port. Someone joining picks a game
+   from the list, or types the host's address and port.
+2. **Choose a scenario** (single player, or the host). The empty frames are for
+   scenarios still to come.
+3. **Briefing:** the scenario's goal and its options: how many bots, how good
+   they are, score and time limits, power-ups. Then **Launch**. Options are
+   remembered for each scenario separately.
+
+After a match, or from the pause menu, **Change Scenario** goes back to step 2.
+
+## Scenarios
+
+| Scenario | | Goal |
+|---|---|---|
+| Dogfight | versus | everyone for themselves |
+| Team Dogfight | versus | red against blue: the most kills wins |
+| Carrier Battle | versus | red against blue: destroy the enemy carrier |
+| Carrier Strike | co-op | all the players together: sink the enemy carrier before the bots sink yours |
+
+In **co-op** all the players are red and blue is all bots, up to 8 pilots a
+side. **Wingmen** are bots on your side (they fly at Normal); **Enemies** are the
+ones against you, at the level you choose. Each friend who joins replaces a
+wingman, never an enemy. You win or lose together; the scoreboard (F1) shows
+each pilot's kills and the damage they did to the enemy carrier's hull. Teammates
+can't shoot each other down, but ramming still hurts.
+
+The versus scenarios hold up to 8 ships in all. The bots' levels:
 
 | Level | Reaction | Aim error | Notes |
 |---|---|---|---|
@@ -179,17 +207,16 @@ won't dive lower than they can pull out of, and they climb over or turn away
 from structures in their path. They go after ground guns too, but mostly
 prefer pilots.
 
-## Team bases (team option)
+## Carriers
 
-Turn on **Team Bases** in a team match (Single Player or Host LAN Game).
-Each team gets a carrier: a 520-unit wireframe warship skimming the surface,
+In Carrier Battle and Carrier Strike each team gets a carrier: a 520-unit wireframe warship skimming the surface,
 starting half the base away from the other one.
 
 - The carriers cruise slowly (30 units/s, a lap of the base in about 133 seconds)
   in a straight line, Red north and Blue south, so they're never closer
   together than at the start. Nothing is built in their lanes.
 - **Destroy the enemy carrier to win**, whatever the score. The score limit
-  still applies too, so set it to NONE for a pure carrier battle.
+  applies too if you set one (it's NONE to start with).
 - When a carrier goes down, everyone sees the final shot and the explosion
   again in slow motion from outside, before the results appear. Esc (or
   gamepad Start) skips it.
@@ -223,7 +250,7 @@ starting half the base away from the other one.
 
 ## Power-ups (match option)
 
-Turn on **Power-ups** in match setup (any mode). Eight spinning wireframe
+Turn on **Power-ups** in the briefing (any scenario). Eight spinning wireframe
 pickups float over the base; fly through one to take it:
 
 - **Cyan diamond, shields:** recharged to full at once.
@@ -264,23 +291,27 @@ lives in `spacecombat/sim/tuning.py` (the structures and guns are under
 
 ## LAN games
 
-- **Host LAN Game** sets up a match like Single Player and starts it at once.
-  Bots fill the empty seats; each player who joins takes a bot's place, and a
-  player who leaves is replaced by a bot again. Anyone can join mid-match.
+- **Host LAN Game** opens your game as soon as you go on to the scenarios, so
+  friends can join and wait while you choose; you see who's there. Going back
+  from the scenarios closes it again.
+- Bots fill the empty seats. A player who joins a full match takes a bot's place
+  (in co-op, any wingman's), and a player who leaves is replaced by a bot again.
+  Anyone can join mid-match.
 - **Teams:** joining a team match, you choose red, blue or either (the team with
   fewer ships), and keep that choice for the host's next matches. Bots change
   sides to keep the teams even; if there aren't enough bots, they can be uneven.
 - **Join LAN Game** lists the games on your network as they answer. You can
   also type an address (`192.168.1.20`, or `192.168.1.20:47900` for another
   port).
-- The game uses UDP port 47800 (change it under Host LAN Game). On the host's
+- The game uses UDP port 47800 (the host can change it before choosing a scenario). On the host's
   computer, the firewall must let that port in; LAN discovery also uses 47801.
 - The host runs the real game. Your own ship responds instantly (it's
   predicted on your machine); everyone else is shown about 0.1 s behind,
   smoothed.
 - In a LAN game the menu doesn't pause anything. When the host leaves, the
-  game ends for everyone. At the end of a match the host chooses Play Again,
-  and everyone still connected goes into the next match.
+  game ends for everyone. At the end of a match the host chooses Play Again or
+  Change Scenario, and everyone still connected goes into the next match.
+- Everyone needs the same version of the game.
 - From the command line: `python -m spacecombat --host` or
   `python -m spacecombat --join 192.168.1.20` (add `--name ACE` to set the
   pilot name, which is handy for two copies on one computer).

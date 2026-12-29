@@ -1,12 +1,18 @@
-"""Game menus: title, match setup, pause, match over, and the Controls screens."""
+"""Game menus.
+
+Title -> SingleMenu / HostMenu (who you are) -> ScenarioMenu -> BriefingMenu -> the match.
+Title -> JoinMenu -> ConnectingMenu (-> TeamMenu) -> the host's match.
+Also the pause, match over, Options and Controls screens."""
 from __future__ import annotations
 
 import pygame
 
 from .. import config
 from ..match import MAX_SHIPS, MatchSetup
+from ..render import art
+from ..scenarios import SCENARIOS, load_setup, remember
 from ..sim.rules import TEAM_NAMES, TEAMS, standings, team_scores
-from .menu import Item, Screen, spacer
+from .menu import DIM, FAINT, GREEN, WARN, Item, Screen, spacer
 
 ACTION_LABELS = {
     "pitch_down": "DIVE", "pitch_up": "CLIMB",
@@ -38,10 +44,13 @@ class App:
     sounds: object
     def start_match(self, setup: MatchSetup) -> None: ...
     def to_title(self) -> None: ...
-    def start_host(self, setup: MatchSetup) -> None: ...
+    def open_lobby(self) -> bool: ...
+    def close_lobby(self) -> None: ...
+    def change_scenario(self) -> None: ...
     def join(self, address: tuple) -> None: ...
     def choose_team(self, team: int) -> None: ...
     def play_again(self) -> None: ...
+    net: object            # HostSession, ClientSession or None
     net_mode: str          # "local", "host" or "client"
 
 
@@ -62,39 +71,130 @@ def scoreboard_lines(world, player_id: int = 0) -> list[str]:
         sc = team_scores(world)
         lines.append(f"RED {sc[1]}   -   BLUE {sc[2]}")
         lines.append("")
-    lines.append(f"{'PILOT':<14}{'TEAM':<7}{'KILLS':>6}{'DEATHS':>8}")
+    hull = world.rules.capitals              # (damage each pilot did to the enemy carrier)
+    lines.append(f"{'PILOT':<14}{'TEAM':<7}{'KILLS':>6}{'DEATHS':>8}" + (f"{'HULL':>7}" if hull else ""))
     for s in standings(world):
         mark = " <" if s.id == player_id else ""
         team = TEAM_NAMES.get(s.team, "")
-        lines.append(f"{s.name:<14}{team:<7}{s.kills:>6}{s.deaths:>8}{mark}")
+        lines.append(f"{s.name:<14}{team:<7}{s.kills:>6}{s.deaths:>8}" +
+                     (f"{s.hull_damage:>7.0f}" if hull else "") + mark)
     return lines
 
 
 # --------------------------------------------------------------------------
+def draw_tile(surf, rect: pygame.Rect, selected: bool) -> None:
+    """A tile's frame, darkening what's behind it."""
+    shade = pygame.Surface(rect.size, pygame.SRCALPHA)
+    shade.fill((0, 0, 0, 150))
+    surf.blit(shade, rect)
+    pygame.draw.rect(surf, GREEN if selected else DIM, rect, 2 if selected else 1)
+
+
 class TitleMenu(Screen):
+    """Three big tiles (what to play), and a row of small items under them."""
     title = "SPACE COMBAT"
-    subtitle = "A WIREFRAME DOGFIGHT IN A WRAP-AROUND ARENA"
+    shade = 90
+    spatial = True
+    TILES = 3
 
     def __init__(self, app: App):
         super().__init__()
         self.app = app
+        self.clock = 0.0
 
     def build(self):
         a = self.app
         self.items = [
-            Item("SINGLE PLAYER", on_select=lambda: self.stack.push(SetupMenu(a))),
+            Item("SINGLE PLAYER", on_select=lambda: self.stack.push(SingleMenu(a)),
+                 hint="FLY WITH AND AGAINST BOTS"),
             Item("HOST LAN GAME", on_select=lambda: self.stack.push(HostMenu(a)),
-                 hint="Start a match others on your network can join"),
-            Item("JOIN LAN GAME", on_select=lambda: self.stack.push(JoinMenu(a))),
-            Item("PILOT NAME", value=lambda: a.cfg["player_name"],
-                 on_select=lambda: self.stack.begin_text("PILOT NAME", a.cfg["player_name"], self.set_name)),
-            Item("AIM ASSIST", value=lambda: a.cfg.get("aim_assist", "high").upper(),
-                 on_adjust=lambda d: self.set_assist(d),
-                 hint="Lasers fired close to an enemy bend onto it. Takes effect next match"),
+                 hint="OTHERS JOIN YOUR GAME"),
+            Item("JOIN LAN GAME", on_select=lambda: self.stack.push(JoinMenu(a)),
+                 hint="FIND A GAME ON YOUR NETWORK"),
             Item("CONTROLS", on_select=lambda: self.stack.push(ControlsMenu(a))),
-            Item("OPTIONS", on_select=lambda: self.stack.push(OptionsMenu(a)),
-                 hint="Screen, glow, lettering and sound"),
+            Item("OPTIONS", on_select=lambda: self.stack.push(OptionsMenu(a))),
             Item("QUIT", on_select=a.quit),
+        ]
+
+    def update(self, dt):
+        self.clock += dt
+
+    def layout(self, w, h):
+        gap = w // 40
+        tile_w = min((w - 2 * w // 16 - 2 * gap) // 3, int(h * 0.55))
+        top, bottom = int(h * 0.36), h - 95
+        left = (w - 3 * tile_w - 2 * gap) // 2
+        tiles = [pygame.Rect(left + i * (tile_w + gap), top, tile_w, bottom - top) for i in range(3)]
+        return tiles + [pygame.Rect(w // 2 - 270 + i * 180, h - 78, 180, 30) for i in range(3)]
+
+    def draw(self, surf):
+        st = self.stack
+        w, h = surf.get_size()
+        art.draw_title(surf, self.title, pygame.Rect(w // 16, int(h * 0.08), w - w // 8, int(h * 0.21)), GREEN)
+        self.rects = self.layout(w, h)
+        for i, (it, r) in enumerate(zip(self.items, self.rects)):
+            sel = i == self.selected
+            col = GREEN if sel else DIM
+            if i >= self.TILES:
+                st.text(surf, st.font, it.label, col, r.center, "center")
+                if sel:
+                    pygame.draw.rect(surf, col, r, 1)
+                continue
+            draw_tile(surf, r, sel)
+            art.draw(surf, ("single", "host", "join")[i], pygame.Rect(r.x + 20, r.y + 15, r.w - 40, r.h - 95),
+                     0.6 + (self.clock * 0.8 if sel else 0.0), 1.0 if sel else 0.55)
+            st.text(surf, st.font, it.label, col, (r.centerx, r.bottom - 66), "midtop")
+            st.text(surf, st.small, it.hint, col, (r.centerx, r.bottom - 34), "midtop")
+
+    def back(self):
+        pass                      # the title screen is the bottom of the stack
+
+    def footer(self):
+        return "ARROWS / STICK / MOUSE: CHOOSE   ENTER / A / CLICK: SELECT"
+
+
+class PanelMenu(Screen):
+    """A list on the left and a turning picture on the right."""
+    picture = "ship"
+    caption = ""
+
+    def __init__(self, app: App):
+        super().__init__()
+        self.app = app
+        self.clock = 0.0
+
+    def update(self, dt):
+        self.clock += dt
+
+    def panel(self, w: int, h: int) -> pygame.Rect:
+        size = min(int(w * 0.3), h - 280)
+        return pygame.Rect(w - w // 16 - size, 140, size, size)
+
+    def layout(self, w, h):
+        self.list_x = w // 16
+        return super().layout(w, h)
+
+    def draw(self, surf):
+        self.list_x = surf.get_width() // 16
+        super().draw(surf)
+        r = self.panel(*surf.get_size())
+        draw_tile(surf, r, False)
+        art.draw(surf, self.picture, r.inflate(-30, -50), 0.6 + self.clock * 0.5)
+        if self.caption:
+            self.stack.text(surf, self.stack.small, self.caption, GREEN, (r.centerx, r.bottom - 26), "midtop")
+
+
+class PilotMenu(PanelMenu):
+    """Getting ready to play: who you are (and one day, what you fly)."""
+    caption = "YOUR SHIP: DART"
+
+    def pilot_items(self) -> list[Item]:
+        cfg = self.app.cfg
+        return [
+            Item("PILOT NAME", value=lambda: cfg["player_name"],
+                 on_select=lambda: self.stack.begin_text("PILOT NAME", cfg["player_name"], self.set_name)),
+            Item("AIM ASSIST", value=lambda: cfg.get("aim_assist", "high").upper(), on_adjust=self.set_assist,
+                 hint="Lasers fired close to an enemy bend onto it"),
         ]
 
     def set_assist(self, d: int):
@@ -105,144 +205,135 @@ class TitleMenu(Screen):
         self.app.cfg["player_name"] = name
         config.save(self.app.cfg)
 
-    def back(self):
-        pass                      # the title screen is the bottom of the stack
+    def port_item(self, key: str, hint: str) -> Item:
+        net = self.app.cfg["net"]
 
-    def footer(self):
-        return "ARROWS / STICK: MOVE   ENTER / A: SELECT"
+        def typed(text: str):
+            if text.isdigit() and 1024 <= int(text) <= 65535:
+                net[key] = int(text)
+                config.save(self.app.cfg)
+            else:
+                self.stack.notify("PORT MUST BE 1024-65535")
+        return Item("PORT", value=lambda: str(net[key]), hint=hint,
+                    on_select=lambda: self.stack.begin_text("UDP PORT", str(net[key]), typed, 5, allowed=""))
 
 
-class SetupMenu(Screen):
+class SingleMenu(PilotMenu):
     title = "SINGLE PLAYER"
 
-    def __init__(self, app: App):
-        super().__init__()
-        self.app = app
-        self.setup = MatchSetup.from_cfg(app.cfg["match"])
-
-    def _set(self, **kw):
-        for k, v in kw.items():
-            setattr(self.setup, k, v)
+    def on_enter(self):
+        super().on_enter()
+        self.selected = next(i for i, it in enumerate(self.items) if it.label == "CHOOSE SCENARIO")
 
     def build(self):
-        st = self.setup
-        team = st.mode == TEAMS
-        self.items = [
-            Item("MODE", value=lambda: "TEAMS" if st.mode == TEAMS else "FREE-FOR-ALL",
-                 on_adjust=lambda d: self._set(mode="ffa" if st.mode == TEAMS else TEAMS)),
-        ]
-        if team:
-            self.items.append(Item("YOUR TEAM", value=lambda: TEAM_NAMES[st.player_team],
-                                   on_adjust=lambda d: self._set(player_team=3 - st.player_team)))
-        self.items += [
-            Item("OPPONENTS" if not team else "BOTS", value=lambda: str(st.bots),
-                 on_adjust=lambda d: self._set(bots=(st.bots - 1 + d) % (MAX_SHIPS - 1) + 1),
-                 hint="Bots in the match (up to 7, for 8 ships in all)"),
-            Item("DIFFICULTY", value=lambda: DIFFICULTY_NAMES[st.difficulty],
-                 on_adjust=lambda d: self._set(difficulty=cycle(DIFFICULTY_CHOICES, st.difficulty, d)),
-                 hint="TARGET DRONES don't shoot back: good for practice"),
-            Item("TEAM BASES", value=lambda: ("ON" if st.capitals else "OFF") if team else "TEAMS ONLY",
-                 on_adjust=lambda d: self._set(capitals=not st.capitals),
-                 hint="Each team defends a moving carrier with turrets; destroy theirs to win"),
-            Item("POWER-UPS", value=lambda: "ON" if st.powerups else "OFF",
-                 on_adjust=lambda d: self._set(powerups=not st.powerups),
-                 hint="Pickups over the base: shield recharge, rapid fire, missile reload"),
-            Item("SCORE LIMIT", value=lambda: str(st.score_limit) if st.score_limit else "NONE",
-                 on_adjust=lambda d: self._set(score_limit=cycle(SCORE_CHOICES, st.score_limit, d)),
-                 hint="Kills to win: pilots and ground guns" + (" (whole team)" if team else "")),
-            Item("TIME LIMIT", value=lambda: f"{st.time_limit_min} MIN" if st.time_limit_min else "NONE",
-                 on_adjust=lambda d: self._set(time_limit_min=cycle(TIME_CHOICES, st.time_limit_min, d))),
-            spacer(),
-            Item("START MATCH", on_select=self.start),
-            Item("BACK", on_select=self.back),
-        ]
+        self.items = [*self.pilot_items(), spacer(),
+                      Item("CHOOSE SCENARIO", on_select=self.go_on),
+                      Item("BACK", on_select=self.back)]
 
-    def start(self):
-        self.app.cfg["match"] = self.setup.to_cfg()
-        config.save(self.app.cfg)
-        self.app.start_match(self.setup)
+    def go_on(self):
+        self.stack.push(ScenarioMenu(self.app))
 
 
-class HostMenu(SetupMenu):
+class HostMenu(SingleMenu):
     title = "HOST LAN GAME"
+
+    def __init__(self, app: App):
+        super().__init__(app)
+        from ..net.discovery import local_addresses
+        self.addresses = local_addresses()
 
     def build(self):
         super().build()
+        lines = self.addresses or ["NOT CONNECTED TO A NETWORK"]
+        self.items[2:2] = [
+            self.port_item("port", "Friends join on this port (default 47800)"),
+            spacer(),
+            spacer("FRIENDS WHO DON'T SEE YOUR GAME LISTED CAN TYPE THIS ADDRESS:"),
+            *(spacer(f"      {ip}") for ip in lines)]
         for it in self.items:
-            if it.label in ("OPPONENTS", "BOTS"):
-                it.label = "BOTS"
-                it.hint = "Bots fill the empty seats; each player who joins replaces one"
-        net = self.app.cfg["net"]
-        i = next(k for k, it in enumerate(self.items) if it.spacer)
-        self.items.insert(i, Item("PORT", value=lambda: str(net["port"]),
-                                  on_select=lambda: self.stack.begin_text(
-                                      "UDP PORT", str(net["port"]), self.set_port, 5, allowed=""),
-                                  hint=f"Players join on this port (default {47800})"))
-        for it in self.items:
-            if it.label == "START MATCH":
-                it.label = "START HOSTING"
+            if it.label == "CHOOSE SCENARIO":
+                it.hint = "Opens your game: from here on, friends can join and wait"
 
-    def set_port(self, text: str):
-        if text.isdigit() and 1024 <= int(text) <= 65535:
-            self.app.cfg["net"]["port"] = int(text)
-            config.save(self.app.cfg)
-        else:
-            self.stack.notify("PORT MUST BE 1024-65535")
-
-    def start(self):
-        self.app.cfg["match"] = self.setup.to_cfg()
-        config.save(self.app.cfg)
-        self.app.start_host(self.setup)
+    def go_on(self):
+        if self.app.open_lobby():
+            super().go_on()
 
 
-class JoinMenu(Screen):
+class JoinMenu(PilotMenu):
     title = "JOIN LAN GAME"
     subtitle = "SEARCHING YOUR NETWORK..."
+    value_x = 410
 
     def __init__(self, app: App):
-        super().__init__()
-        self.app = app
+        super().__init__(app)
         self.scanner = None
         self.scan_timer = 0.0
-        try:
-            from ..net.discovery import LanScanner
-            self.scanner = LanScanner()
-        except OSError as e:
-            self.subtitle = f"CAN'T SEARCH THE NETWORK ({e})"
+        self.moved = False              # until the player picks something, pick the first game
+
+    def on_enter(self):
+        if self.scanner is None:
+            try:
+                from ..net.discovery import LanScanner
+                self.scanner = LanScanner()
+            except OSError as e:
+                self.subtitle = f"CAN'T SEARCH THE NETWORK ({e})"
+        super().on_enter()
 
     def build(self):
-        self.items = []
+        self.items = [*self.pilot_items(), spacer("GAMES ON YOUR NETWORK")]
         games = self.scanner.games() if self.scanner else []
         for (ip, port), info in games:
-            label = f"{info.get('name', '?')[:12]:<12}  {info.get('mode', '')}"
-            value = f"{info.get('humans', '?')} PILOTS  {info.get('ships', '?')}/{info.get('max', 8)}"
-            self.items.append(Item(label, value=lambda v=value: v,
+            humans = info.get("humans", "?")
+            value = f"{humans} PILOT{'' if humans == 1 else 'S'}"
+            self.items.append(Item(f"{str(info.get('name', '?'))[:12]:<12} {str(info.get('scenario', ''))[:14]}",
+                                   value=lambda v=value: v,
                                    on_select=lambda a=(ip, port): self.app.join(a),
                                    hint=f"{ip}:{port}"))
         if not games:
-            self.items.append(spacer("NO GAMES FOUND YET"))
-        last = self.app.cfg["net"].get("last_address", "")
+            self.items.append(spacer("      NONE FOUND YET"))
+        net = self.app.cfg["net"]
         self.items += [
-            spacer(),
-            Item("ENTER ADDRESS", value=lambda: last,
-                 on_select=lambda: self.stack.begin_text("HOST ADDRESS", last, self.join_typed, 40,
-                                                          allowed=".:-"),
-                 hint="An IP address, optionally with :port (e.g. 192.168.1.20:47800)"),
+            spacer("OR TYPE THE HOST'S ADDRESS"),
+            Item("ADDRESS", value=lambda: net["last_address"] or "NONE",
+                 on_select=lambda: self.stack.begin_text("HOST ADDRESS", net["last_address"], self.set_address,
+                                                         40, allowed=".:-"),
+                 hint="The address on the host's screen, such as 192.168.1.20"),
+            self.port_item("join_port", "The port on the host's screen (default 47800)"),
+            Item("CONNECT", on_select=self.connect),
             Item("BACK", on_select=self.back),
         ]
 
-    def join_typed(self, text: str):
+    def set_address(self, text: str):
+        """Also takes address:port."""
         from ..net.client import parse_address
+        net = self.app.cfg["net"]
         try:
-            addr = parse_address(text.lower(), self.app.cfg["net"]["port"])
+            host, port = parse_address(text.lower(), net["join_port"])
         except ValueError:
             self.stack.notify("THAT DOESN'T LOOK LIKE AN ADDRESS")
             return
-        self.app.cfg["net"]["last_address"] = text
+        net["last_address"], net["join_port"] = host, port
         config.save(self.app.cfg)
-        self.app.join(addr)
+
+    def connect(self):
+        from ..net.client import parse_address
+        net = self.app.cfg["net"]
+        if not net["last_address"]:
+            self.stack.notify("TYPE THE HOST'S ADDRESS FIRST")
+            return
+        try:                                       # (older settings may hold address:port)
+            address = parse_address(net["last_address"].lower(), net["join_port"])
+        except ValueError:
+            self.stack.notify("THAT DOESN'T LOOK LIKE AN ADDRESS")
+            return
+        self.app.join(address)
+
+    def nav(self, direction):
+        self.moved = True
+        super().nav(direction)
 
     def update(self, dt):
+        super().update(dt)
         if not self.scanner:
             return
         self.scan_timer -= dt
@@ -250,11 +341,15 @@ class JoinMenu(Screen):
             self.scan_timer = 1.0
             self.scanner.scan()
         if self.scanner.poll():
-            label = self.current().label if self.items else ""
+            old = self.current()
             self.build()
-            for i, it in enumerate(self.items):
-                if it.label == label:
-                    self.selected = i
+            same = [i for i, it in enumerate(self.items) if not it.spacer and
+                    (it.label, it.hint) == (old.label, old.hint)]
+            games = [i for i, it in enumerate(self.items) if it.on_select and it.hint and ":" in it.hint]
+            if games and not self.moved:
+                self.selected = games[0]
+            elif same:
+                self.selected = same[0]
             self._fix_selection(1)
 
     def on_exit(self):
@@ -263,16 +358,168 @@ class JoinMenu(Screen):
             self.scanner = None
 
 
-class ConnectingMenu(Screen):
-    title = "CONNECTING"
+class ScenarioMenu(Screen):
+    """The grid of scenarios. Slots with nothing in them yet are faint frames."""
+    title = "CHOOSE A SCENARIO"
+    spatial = True
+    COLS, ROWS = 5, 3
 
-    def __init__(self, app: App, address: tuple):
+    def __init__(self, app: App):
         super().__init__()
         self.app = app
-        self.subtitle = f"{address[0]}:{address[1]}"
+        self.clock = 0.0
+        last = app.cfg.get("scenario")
+        self.selected = next((i for i, s in enumerate(SCENARIOS) if s.id == last), 0)
 
     def build(self):
-        self.items = [Item("CANCEL", on_select=self.app.to_title)]
+        self.items = [Item(s.name, on_select=lambda s=s: self.stack.push(BriefingMenu(self.app, s)), hint=s.goal)
+                      for s in SCENARIOS] + [Item("BACK", on_select=self.back)]
+
+    def update(self, dt):
+        self.clock += dt
+
+    def slots(self, w: int, h: int) -> list[pygame.Rect]:
+        gap = 14
+        left, top, bottom = w // 16, 128, h - 135
+        tw = (w - 2 * left - (self.COLS - 1) * gap) // self.COLS
+        th = (bottom - top - (self.ROWS - 1) * gap) // self.ROWS
+        return [pygame.Rect(left + c * (tw + gap), top + r * (th + gap), tw, th)
+                for r in range(self.ROWS) for c in range(self.COLS)]
+
+    def layout(self, w, h):
+        return self.slots(w, h)[:len(SCENARIOS)] + [pygame.Rect(w // 2 - 70, h - 78, 140, 30)]
+
+    def draw(self, surf):
+        st = self.stack
+        w, h = surf.get_size()
+        st.text(surf, st.big, self.title, GREEN, (w // 2, 40), "midtop")
+        host = self.app.net if self.app.net_mode == "host" else None
+        if host is not None:
+            names = host.waiting()
+            st.text(surf, st.small, f"YOUR GAME IS OPEN ON PORT {host.port}.  " +
+                    (f"WAITING: {', '.join(names)}" if names else "NOBODY HAS JOINED YET"),
+                    WARN if names else DIM, (w // 2, 94), "midtop")
+        self.rects = self.layout(w, h)
+        for r in self.slots(w, h)[len(SCENARIOS):]:
+            pygame.draw.rect(surf, FAINT, r, 1)
+        for i, (sc, r) in enumerate(zip(SCENARIOS, self.rects)):
+            sel = i == self.selected
+            col = GREEN if sel else DIM
+            draw_tile(surf, r, sel)
+            art.draw(surf, sc.art, pygame.Rect(r.x + 10, r.y + 6, r.w - 20, r.h - 50),
+                     0.6 + (self.clock * 0.8 if sel else 0.0), 1.0 if sel else 0.55)
+            st.text(surf, st.small, sc.name, col, (r.centerx, r.bottom - 42), "midtop")
+            st.text(surf, st.tiny, sc.tag, WARN if sc.tag == "CO-OP" else col, (r.centerx, r.bottom - 21), "midtop")
+        back = self.rects[-1]
+        sel = self.selected == len(self.items) - 1
+        st.text(surf, st.font, "BACK", GREEN if sel else DIM, back.center, "center")
+        if sel:
+            pygame.draw.rect(surf, GREEN, back, 1)
+        else:
+            st.text(surf, st.small, self.current().hint, GREEN, (w // 2, h - 118), "midtop")
+
+    def back(self):
+        self.app.close_lobby()
+        super().back()
+
+    def footer(self):
+        return "ARROWS / STICK / MOUSE: CHOOSE   ENTER / A / CLICK: SELECT   ESC / B: BACK"
+
+
+class BriefingMenu(PanelMenu):
+    """One scenario: its goal, its options, and LAUNCH."""
+
+    def __init__(self, app: App, scenario):
+        super().__init__(app)
+        self.scenario = scenario
+        self.title, self.picture, self.caption = scenario.name, scenario.art, scenario.tag
+        self.setup = load_setup(app.cfg, scenario.id)
+
+    def on_enter(self):
+        super().on_enter()
+        self.selected = len(self.items) - 2         # LAUNCH
+
+    def _choice(self, label, name, choices, show=str, hint="") -> Item:
+        def adjust(d):
+            setattr(self.setup, name, cycle(choices, getattr(self.setup, name), d))
+        return Item(label, value=lambda: show(getattr(self.setup, name)), on_adjust=adjust, hint=hint)
+
+    def option(self, name: str) -> Item:
+        coop = self.setup.is_coop
+        hosting = self.app.net_mode == "host"
+        if name == "player_team":
+            return self._choice("YOUR TEAM", name, [1, 2], TEAM_NAMES.get)
+        if name == "bots":
+            return self._choice("BOTS", name, list(range(0 if hosting else 1, MAX_SHIPS)),
+                                hint="Up to 7, for 8 ships in all" +
+                                (". Friends take their places when it's full" if hosting else ""))
+        if name == "wingmen":
+            return self._choice("WINGMEN", name, list(range(MAX_SHIPS)),
+                                hint="Bots on your side" + (". Each friend who joins replaces one" if hosting else ""))
+        if name == "enemies":
+            return self._choice("ENEMIES", name, list(range(1, MAX_SHIPS + 1)), hint="Enemy pilots")
+        if name == "difficulty":
+            return self._choice("ENEMY LEVEL" if coop else "BOT LEVEL", name, DIFFICULTY_CHOICES,
+                                DIFFICULTY_NAMES.get, "TARGET DRONES don't shoot back: good for practice")
+        if name == "score_limit":
+            return self._choice("SCORE LIMIT", name, SCORE_CHOICES, lambda v: str(v) if v else "NONE",
+                                "Kills to win: pilots and ground guns" +
+                                (" (whole team)" if self.setup.mode == TEAMS else ""))
+        if name == "time_limit_min":
+            return self._choice("TIME LIMIT", name, TIME_CHOICES, lambda v: f"{v} MIN" if v else "NONE",
+                                "When time runs out, the most kills wins")
+        if name == "powerups":
+            return self._choice("POWER-UPS", name, [False, True], on_off,
+                                "Pickups over the base: shield recharge, rapid fire, missile reload")
+        raise ValueError(f"no menu item for the option {name!r}")
+
+    def build(self):
+        self.items = [self.option(name) for name in self.scenario.options]
+        self.items += [spacer(), Item("LAUNCH", on_select=self.launch), Item("BACK", on_select=self.back)]
+
+    def draw(self, surf):
+        super().draw(surf)
+        st = self.stack
+        st.text(surf, st.small, self.scenario.goal, GREEN, (surf.get_width() // 2, 100), "midtop")
+
+    def _remember(self):
+        remember(self.app.cfg, self.setup)
+        config.save(self.app.cfg)
+
+    def launch(self):
+        self._remember()
+        self.app.start_match(self.setup)
+
+    def back(self):
+        self._remember()
+        super().back()
+
+
+class ConnectingMenu(Screen):
+    """Joining: looking for the host, then perhaps waiting for it to start a match."""
+
+    def __init__(self, app: App, session):
+        super().__init__()
+        self.app = app
+        self.session = session
+
+    def build(self):
+        s = self.session
+        if s.status == "waiting":
+            self.title = "WAITING FOR THE HOST"
+            self.subtitle = f"{s.host} IS CHOOSING A SCENARIO"
+        else:
+            self.title = "CONNECTING"
+            self.subtitle = f"{s.address[0]}:{s.address[1]}"
+        self.items = [Item("LEAVE" if s.status == "waiting" else "CANCEL", on_select=self.app.to_title)]
+
+    def update(self, dt):
+        self.build()
+
+    def extra_lines(self):
+        if self.session.status != "waiting":
+            return []
+        return ["", "PILOTS HERE", ""] + [f"      {n}" for n in self.session.pilots]
 
     def back(self):
         self.app.to_title()
@@ -308,8 +555,15 @@ class TeamMenu(Screen):
 
 
 # --------------------------------------------------------------------------
+def change_scenario_item(app: App) -> Item:
+    return Item("CHANGE SCENARIO", on_select=app.change_scenario,
+                hint="Ends this match. Everyone connected waits while you choose" if app.net_mode == "host"
+                else "Ends this match")
+
+
 class PauseMenu(Screen):
     title = "PAUSED"
+    closable = True
 
     def __init__(self, app: App):
         super().__init__()
@@ -326,6 +580,8 @@ class PauseMenu(Screen):
             Item(end, on_select=self.app.to_title),
             Item("QUIT GAME", on_select=self.app.quit),
         ]
+        if mode != "client":
+            self.items.insert(3, change_scenario_item(self.app))
 
     def extra_lines(self):
         return [""] + scoreboard_lines(self.app.world, getattr(self.app.player, "id", 0))
@@ -353,6 +609,7 @@ class MatchOverMenu(Screen):
         self.items = [
             Item("PLAY AGAIN", on_select=self.app.play_again,
                  hint="Everyone connected plays the next match" if mode == "host" else ""),
+            change_scenario_item(self.app),
             Item("END GAME" if mode == "host" else "MAIN MENU", on_select=self.app.to_title),
             Item("QUIT", on_select=self.app.quit),
         ]

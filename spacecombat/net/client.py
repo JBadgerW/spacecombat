@@ -39,6 +39,7 @@ CONNECT_TIMEOUT = 6.0
 LOST_TIMEOUT = 5.0
 INPUT_REDUNDANCY = 4         # each input packet repeats this many recent inputs
 SNAP_KEEP = 32
+JOINING = ("connecting", "waiting", "choosing")
 
 
 def parse_address(text: str, default_port: int = P.GAME_PORT) -> tuple[str, int]:
@@ -60,7 +61,11 @@ class ClientSession:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("", 0))
         self.sock.setblocking(False)
-        self.status = "connecting"     # connecting / choosing (a team) / connected / rejected / lost / closed
+        # connecting / waiting (for the host to start a match) / choosing (a team) /
+        # connected / rejected / lost / closed
+        self.status = "connecting"
+        self.host = ""                 # while waiting: the host's name, and everyone who's there
+        self.pilots: list[str] = []
         self.reason = ""
         self.started = time.monotonic()
         self.last_hello = 0.0
@@ -91,8 +96,9 @@ class ClientSession:
 
     def poll(self) -> None:
         now = time.monotonic()
-        if self.status in ("connecting", "choosing"):
-            # While choosing we keep asking, so the line-ups on screen stay current.
+        if self.status in JOINING:
+            # While choosing we keep asking, so the line-ups on screen stay current;
+            # while waiting, so that we're let in when a match starts.
             if self.status == "connecting" and now - self.started > CONNECT_TIMEOUT:
                 self.status, self.reason = "lost", "NO ANSWER FROM HOST"
                 return
@@ -116,7 +122,7 @@ class ClientSession:
                 continue
             self.last_heard = now
             try:
-                if kind == P.WELCOME and self.status in ("connecting", "choosing"):
+                if kind == P.WELCOME and self.status in JOINING:
                     self.token = int(body["token"])
                     self.last_event = int(body["evseq"])
                     self._load_match(body["info"])
@@ -124,6 +130,10 @@ class ClientSession:
                 elif kind == P.CHOOSE_TEAM and self.team is None and self.status != "connected":
                     self.teams = {t: [int(n) for n in body["teams"][t]] for t in ("1", "2")}
                     self.status = "choosing"
+                elif kind == P.WAIT:
+                    self.host = str(body["host"])
+                    self.pilots = [str(n) for n in body["pilots"]]
+                    self.status = "waiting"
                 elif kind == P.REJECT:
                     self.status, self.reason = "rejected", str(body.get("reason", "REFUSED"))
                 elif kind == P.BYE:
@@ -132,7 +142,7 @@ class ClientSession:
                     self._snapshot(body)
             except (KeyError, TypeError, ValueError, IndexError) as e:
                 self.messages.append(f"BAD PACKET: {e}")
-        if self.status in ("connected", "choosing") and now - self.last_heard > LOST_TIMEOUT:
+        if self.status in ("connected", "choosing", "waiting") and now - self.last_heard > LOST_TIMEOUT:
             self.status, self.reason = "lost", "CONNECTION TO HOST LOST"
 
     def choose_team(self, team: int) -> None:
@@ -143,7 +153,7 @@ class ClientSession:
         self.last_hello = 0.0
 
     def close(self) -> None:
-        if self.status in ("connected", "connecting"):
+        if self.status == "connected" or self.status in JOINING:
             self._send(P.BYE, {})
         self.status = "closed"
         self.sock.close()

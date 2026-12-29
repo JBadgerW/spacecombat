@@ -5,10 +5,15 @@ the host applies one per tick to that player's ship, and sends every client
 a snapshot 30 times a second (all ships and missiles, plus any events the
 client hasn't acknowledged yet).
 
+A session opens before there is a match (world is None) and lives on between
+matches, while the host is choosing a scenario. Players who say HELLO then are
+told to WAIT; they keep saying HELLO, and are let in once a match starts.
+
 Players can join and leave at any time. A joining player takes a bot's place
 when the match is full; a leaving player's place goes back to a bot. In a team
 game a joining player is asked for a team first (CHOOSE_TEAM), and bots change
-sides to keep the teams even.
+sides to keep the teams even. In co-op everyone who joins is on the host's
+side, taking the place of a wingman if there is one.
 """
 from __future__ import annotations
 
@@ -19,7 +24,9 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from ..input.controls import ControlState
-from ..match import MAX_SHIPS, MatchSetup, add_bot, balance_bots, place_ship, remove_bot
+from .. import scenarios
+from ..match import (MAX_SHIPS, MatchSetup, add_bot, balance_bots, pilots_in, place_ship,
+                     remove_bot, replaceable_bots)
 from ..sim.rules import TEAMS
 from ..sim.tuning import AIM_ASSIST
 from ..sim.view import View
@@ -28,6 +35,7 @@ from .discovery import DiscoveryResponder
 
 SNAPSHOT_EVERY = 2          # ticks (60 Hz sim -> 30 Hz snapshots)
 TIMEOUT = 5.0               # seconds of silence before a player is dropped
+LOBBY_TIMEOUT = 3.0         # ... or forgotten while waiting for a match
 MAX_QUEUED_INPUTS = 6       # more than this and we skip ahead (keeps latency low)
 MAX_EVENTS_PER_PACKET = 120
 HOST_TOKEN, BOT_TOKEN = 0, -1
@@ -60,6 +68,7 @@ class HostSession:
         self.port = self.sock.getsockname()[1]
         self.discovery = DiscoveryResponder(self.describe, discovery_port)
         self.players: dict[tuple, RemotePlayer] = {}
+        self.lobby: dict[tuple, tuple] = {}        # waiting for a match: addr -> (name, last heard)
         self.log: list[tuple[int, float, list]] = []   # (seq, game time, wire event)
         self.seq = 0
         self._next_token = 1
@@ -75,15 +84,28 @@ class HostSession:
 
     # ---- match management -------------------------------------------------
     def attach(self, world, bots: list, setup: MatchSetup, host_ship_id: int) -> None:
-        """Start hosting this match (also used for every new match)."""
+        """Start this match for everyone connected."""
         self.world, self.bots, self.setup = world, bots, setup
         self.host_ship_id = host_ship_id
-        self.target_ships = len(world.fighters())
+        self.target_ships = pilots_in(world, setup)
         for p in self.players.values():           # bring everyone into the new match
             ship = self._seat(p.name, p.aim_assist, p.team)
             p.ship_id = ship.id if ship else 0
             p.inputs.clear()
         self._log(["S", self.match_info()])
+
+    def open_lobby(self) -> None:
+        """No match for now (the host is choosing a scenario): everyone waits."""
+        now = time.monotonic()
+        for addr, p in self.players.items():
+            self.lobby[addr] = (p.name, now)
+            self._wait(addr)                       # (also the answer to their next INPUT)
+        self.players.clear()
+        self.world, self.setup, self.bots = None, None, []
+        self.log.clear()
+
+    def waiting(self) -> list[str]:
+        return [name for name, _ in self.lobby.values()]
 
     def match_info(self) -> dict:
         w = self.world
@@ -102,10 +124,15 @@ class HostSession:
         return out
 
     def describe(self) -> dict:
-        humans = 1 + len(self.players)
-        mode = "TEAMS" if self.setup and self.setup.mode == "team" else "FREE-FOR-ALL"
-        return {"name": self.host_name, "port": self.port, "mode": mode, "humans": humans,
-                "ships": len(self.world.fighters()) if self.world else 0, "max": MAX_SHIPS,
+        humans = 1 + len(self.players) + len(self.lobby)
+        if self.setup is None:
+            what = "CHOOSING..."
+        elif self.setup.scenario:
+            what = scenarios.get(self.setup.scenario).name
+        else:
+            what = "TEAMS" if self.setup.mode == TEAMS else "FREE-FOR-ALL"
+        return {"name": self.host_name, "port": self.port, "scenario": what, "humans": humans,
+                "ships": pilots_in(self.world, self.setup) if self.world else humans, "max": MAX_SHIPS,
                 "version": P.VERSION, "id": self.game_id}
 
     def _unique_name(self, name: str) -> str:
@@ -129,9 +156,13 @@ class HostSession:
 
     def _seat(self, name: str, aim_assist: float, team: int = 0):
         """Put a human in the match (on `team`, if they chose one), making room
-        by removing a bot if needed."""
-        w = self.world
-        if len(w.fighters()) >= MAX_SHIPS and not remove_bot(w, self.bots, self.setup, team):
+        by removing a bot if needed. In co-op they always join the host's side,
+        in a wingman's place if there is one."""
+        w, coop = self.world, self.setup.is_coop
+        full = pilots_in(w, self.setup) >= MAX_SHIPS
+        if coop:
+            team = 1
+        if (full or coop) and not remove_bot(w, self.bots, self.setup, team) and full:
             return None
         ship = place_ship(w, self.setup, self._unique_name(name), team=team)
         balance_bots(w, self.bots, self.setup)
@@ -174,6 +205,7 @@ class HostSession:
                 elif kind == P.INPUT:
                     self._input(addr, body)
                 elif kind == P.BYE:
+                    self.lobby.pop(addr, None)
                     self._drop(addr, "LEFT")
                 elif kind == P.DISCOVER:
                     self._send(addr, P.DISCOVER_REPLY, self.describe())
@@ -182,19 +214,28 @@ class HostSession:
         now = time.monotonic()
         for addr in [a for a, p in self.players.items() if now - p.last_heard > TIMEOUT]:
             self._drop(addr, "TIMED OUT")
+        self.lobby = {a: v for a, v in self.lobby.items() if now - v[1] <= LOBBY_TIMEOUT}
+
+    def _wait(self, addr) -> None:
+        self._send(addr, P.WAIT, {"host": self.host_name, "pilots": [self.host_name, *self.waiting()]})
 
     def _hello(self, addr, body: dict) -> None:
         if addr in self.players:                   # our welcome was lost: resend
             self._welcome(self.players[addr])
             return
         if self.world is None or self.world.over:
-            self._send(addr, P.REJECT, {"reason": "NO MATCH RUNNING, TRY AGAIN SOON"})
+            name = str(body.get("name", "PILOT")).upper()[:12]
+            self.lobby[addr] = (name, time.monotonic())
+            self._wait(addr)
             return
-        if len(self.world.fighters()) >= MAX_SHIPS and not self.bots:
+        if (pilots_in(self.world, self.setup) >= MAX_SHIPS
+                and not replaceable_bots(self.world, self.bots, self.setup)):
             self._send(addr, P.REJECT, {"reason": "GAME FULL"})
             return
         team = body.get("team")
-        if team is None and self.setup.mode == TEAMS:
+        if team is None and self.setup.mode == TEAMS and not self.setup.is_coop:
+            if addr in self.lobby:
+                self.lobby[addr] = (self.lobby[addr][0], time.monotonic())
             self._send(addr, P.CHOOSE_TEAM, {"teams": self.team_lineup()})
             return
         team = team if team in (1, 2) else 0
@@ -203,6 +244,7 @@ class HostSession:
         p = RemotePlayer(addr, self._next_token, ship.name, ship.id, assist, team)
         self._next_token += 1
         self.players[addr] = p
+        self.lobby.pop(addr, None)
         self._log_roster()
         self.messages.append(f"{ship.name} JOINED")
         self._welcome(p)
@@ -214,7 +256,8 @@ class HostSession:
 
     def _input(self, addr, body: dict) -> None:
         p = self.players.get(addr)
-        if p is None:
+        if p is None:                              # they missed that their match is over
+            self._wait(addr)
             return
         p.last_heard = time.monotonic()
         p.ack_events = max(p.ack_events, int(body.get("ackev", 0)))
@@ -234,8 +277,8 @@ class HostSession:
         self.messages.append(f"{p.name} {why}")
         if self.world is not None and p.ship_id in self.world.ships:
             self.world.remove_ship(p.ship_id)
-            if len(self.world.fighters()) < self.target_ships:
-                add_bot(self.world, self.bots, self.setup)
+            if pilots_in(self.world, self.setup) < self.target_ships:
+                add_bot(self.world, self.bots, self.setup, team=1 if self.setup.is_coop else 0)
             balance_bots(self.world, self.bots, self.setup)
             self._log_roster()
 
@@ -278,8 +321,9 @@ class HostSession:
             self._send(p.addr, P.SNAPSHOT, body)
 
     def close(self) -> None:
-        for p in list(self.players.values()):
-            self._send(p.addr, P.BYE, {"reason": "HOST ENDED THE GAME"})
+        for addr in {*self.players, *self.lobby}:
+            self._send(addr, P.BYE, {"reason": "HOST ENDED THE GAME"})
         self.players.clear()
+        self.lobby.clear()
         self.discovery.close()
         self.sock.close()

@@ -1,14 +1,15 @@
 """Building a match: the world, the ships, the bots. No pygame here."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from .ai.bot import CALLSIGNS, DIFFICULTIES, CombatBot, WanderBot
 from .sim.rules import FFA, TEAM_COLORS, TEAMS, MatchRules
 from .sim.tuning import Tuning
 from .sim.world import World
 
-MAX_SHIPS = 8
+CROWD = 8                           # more bots than this take turns to think
+MAX_SHIPS = 8                       # pilots in a match; in co-op, on each side
 
 
 @dataclass
@@ -21,25 +22,26 @@ class MatchSetup:
     player_team: int = 1            # team mode only: 1 red, 2 blue
     capitals: bool = False          # team mode only: each team defends a slowly moving carrier
     powerups: bool = False          # pickups float over the base
+    coop: bool = False              # team mode only: all players are red, against an all-bot blue
+    wingmen: int = 2                # co-op: bots on the players' side ...
+    enemies: int = 4                # ... and against them (`bots` isn't used)
+    scenario: str = ""              # its id in scenarios.py ("" = none in particular)
 
     @property
     def has_capitals(self) -> bool:
         return self.mode == TEAMS and self.capitals
 
-    @staticmethod
-    def from_cfg(d: dict) -> "MatchSetup":
-        known = MatchSetup.__dataclass_fields__
-        return MatchSetup(**{k: v for k, v in d.items() if k in known})
-
-    def to_cfg(self) -> dict:
-        return asdict(self)
+    @property
+    def is_coop(self) -> bool:
+        return self.mode == TEAMS and self.coop
 
 
 def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | None = None,
                 seed: int | None = None, aim_assist: float = 0.0):
     """Returns (world, player_ship_or_None, bots). player_name None = bots only (demo)."""
     rules = MatchRules(setup.mode, setup.score_limit, setup.time_limit_min * 60.0,
-                       capitals=setup.has_capitals, powerups=setup.powerups)
+                       capitals=setup.has_capitals, powerups=setup.powerups,
+                       coop=setup.is_coop)
     world = World(seed=seed, rules=rules, tuning=tuning)
     if setup.has_capitals:
         for team in (1, 2):
@@ -51,12 +53,18 @@ def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | Non
 
     player = None
     if player_name:
-        team = setup.player_team if setup.mode == TEAMS else 0
+        team = 1 if setup.is_coop else setup.player_team if setup.mode == TEAMS else 0
         color = TEAM_COLORS[team] if team else 0
         player = world.add_ship(player_name, team=team, color=color)
         player.aim_assist = aim_assist
 
     bots = []
+    if setup.is_coop:
+        for _ in range(max(0, min(setup.wingmen, MAX_SHIPS - (1 if player_name else 0)))):
+            add_bot(world, bots, setup, team=1)
+        for _ in range(max(1, min(setup.enemies, MAX_SHIPS))):
+            add_bot(world, bots, setup, team=2)
+        return world, player, bots
     for _ in range(n_bots):
         add_bot(world, bots, setup, avoid_team=setup.player_team if setup.mode == TEAMS else 0)
     return world, player, bots
@@ -68,6 +76,18 @@ def team_counts(world) -> dict[int, int]:
         if s.team in counts:
             counts[s.team] += 1
     return counts
+
+
+def pilots_in(world, setup: MatchSetup) -> int:
+    """Pilots counted against MAX_SHIPS: everyone, or in co-op the players' side."""
+    return team_counts(world)[1] if setup.is_coop else len(world.fighters())
+
+
+def replaceable_bots(world, bots: list, setup: MatchSetup) -> list:
+    """The bots a joining player may take the place of (never a co-op enemy)."""
+    if not setup.is_coop:
+        return list(bots)
+    return [b for b in bots if world.ships[b.ship_id].team == 1]
 
 
 def smaller_team(world, avoid_team: int = 0) -> int:
@@ -105,11 +125,14 @@ def place_ship(world, setup: MatchSetup, name: str, avoid_team: int = 0, team: i
     return world.add_ship(name, team=0, color=free_color(world), armed=armed)
 
 
-def add_bot(world, bots: list, setup: MatchSetup, avoid_team: int = 0):
-    """Add one bot (pilot + ship) to the match."""
-    ship = place_ship(world, setup, free_callsign(world), avoid_team, armed=True)
+def add_bot(world, bots: list, setup: MatchSetup, avoid_team: int = 0, team: int = 0):
+    """Add one bot (pilot + ship) to the match. Co-op wingmen always fly at
+    normal skill: the difficulty is the enemy's."""
+    ship = place_ship(world, setup, free_callsign(world), avoid_team, team, armed=True)
     difficulty = setup.difficulty if setup.difficulty in DIFFICULTIES else "normal"
-    if setup.difficulty == "drones":
+    if setup.is_coop and ship.team == 1:
+        bots.append(CombatBot(ship.id, world.rng, "normal"))
+    elif setup.difficulty == "drones":
         bots.append(WanderBot(ship.id, world.rng))
     else:
         bots.append(CombatBot(ship.id, world.rng, difficulty))
@@ -122,7 +145,12 @@ def remove_bot(world, bots: list, setup: MatchSetup, team: int = 0) -> bool:
     if not bots:
         return False
     choice = bots[-1]
-    if setup.mode == TEAMS:
+    if setup.is_coop:
+        friends = replaceable_bots(world, bots, setup)
+        if not friends:
+            return False
+        choice = friends[-1]
+    elif setup.mode == TEAMS:
         c = team_counts(world)
         team = team or (1 if c[1] > c[2] else 2)
         for b in reversed(bots):
@@ -136,7 +164,7 @@ def remove_bot(world, bots: list, setup: MatchSetup, team: int = 0) -> bool:
 
 def balance_bots(world, bots: list, setup: MatchSetup) -> None:
     """Even out the teams by moving bots across. Humans stay where they are."""
-    if setup.mode != TEAMS:
+    if setup.mode != TEAMS or setup.is_coop:
         return
     while True:
         c = team_counts(world)
@@ -147,12 +175,28 @@ def balance_bots(world, bots: list, setup: MatchSetup) -> None:
         add_bot(world, bots, setup)
 
 
+def bot_inputs(world, bots: list, dt: float) -> dict:
+    """What every bot does this tick. In a crowd they take turns, each thinking
+    every other tick and holding its controls in between: that keeps the big
+    co-op matches as smooth as the small ones."""
+    if len(bots) <= CROWD:
+        return {b.ship_id: b.think(world, dt) for b in bots}
+    out = {}
+    for b in bots:
+        held = getattr(b, "held", None)
+        ship = world.ships.get(b.ship_id)
+        if held is None or ship is None or not ship.alive or (b.ship_id + world.tick) % 2 == 0:
+            held = b.held = b.think(world, dt if held is None else 2 * dt)
+        out[b.ship_id] = held
+    return out
+
+
 def run_headless(world, bots, seconds: float, player_inputs=None) -> list:
     """Run a match without a window. Returns every event."""
     from .sim.world import DT
     events = []
     for _ in range(int(seconds / DT)):
-        inputs = {b.ship_id: b.think(world, DT) for b in bots}
+        inputs = bot_inputs(world, bots, DT)
         if player_inputs:
             inputs.update(player_inputs)
         events += world.step(inputs, DT)

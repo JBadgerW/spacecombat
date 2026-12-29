@@ -4,6 +4,10 @@ A MenuStack holds Screens. Each Screen is a list of Items. Menus can be driven
 by keyboard (arrows / Enter / Esc / Backspace), mouse (hover, click; right-click
 adjusts down) or joystick (stick or d-pad, button 0 / A select, 1 / B back).
 
+A plain Screen draws its items as a list. A screen that arranges them some
+other way (tiles) overrides layout() and draw(), and gets spatial movement by
+setting `spatial`: a direction then goes to the nearest item that way.
+
 Rebinding uses a Capture: the menu waits for the next key, mouse button,
 joystick button or axis movement, then hands it to a callback.
 """
@@ -43,6 +47,12 @@ def spacer(label: str = "") -> Item:
 
 class Screen:
     title = ""
+    subtitle = ""
+    shade = 190             # how dark the game behind it gets, 0..255
+    closable = False        # gamepad Start closes the menu (else it selects)
+    spatial = False
+    list_x: int | None = None       # left edge of the list (None: centred) ...
+    value_x = 380                   # ... and how far right of it the values start
 
     def __init__(self):
         self.stack: MenuStack | None = None
@@ -78,6 +88,31 @@ class Screen:
         while not self.items[self.selected].selectable:
             self.selected = (self.selected + direction) % len(self.items)
 
+    def nav(self, direction: str) -> None:
+        """up / down / left / right, from any device."""
+        if self.spatial:
+            self._move_towards(direction)
+        elif direction in ("up", "down"):
+            self.move(-1 if direction == "up" else +1)
+        else:
+            self.act(direction)
+
+    def _move_towards(self, direction: str) -> None:
+        self.rects = self.layout(*self.stack.size)
+        here = self.rects[self.selected]
+        axis, sign = {"left": (0, -1), "right": (0, 1), "up": (1, -1), "down": (1, 1)}[direction]
+        best = None
+        for i, r in enumerate(self.rects):
+            if r is None or not self.items[i].selectable:
+                continue
+            d = (r.centerx - here.centerx, r.centery - here.centery)
+            if d[axis] * sign > 5:
+                cost = abs(d[axis]) + 3 * abs(d[1 - axis])
+                if best is None or cost < best[0]:
+                    best = cost, i
+        if best is not None:
+            self.selected = best[1]
+
     def move(self, d: int) -> None:
         self.selected = (self.selected + d) % len(self.items)
         self._fix_selection(d)
@@ -100,6 +135,50 @@ class Screen:
 
     def back(self) -> None:
         self.stack.pop()
+
+    # ---- drawing --------------------------------------------------------
+    def _list_place(self, w: int, h: int) -> tuple[int, int, int]:
+        """The list's left edge, top and row height."""
+        n = max(1, len(self.items))
+        row = max(18, min(30, (h - 230) // n))
+        return (w // 2 - 320 if self.list_x is None else self.list_x,
+                max(130, (h - n * row) // 2 - 20), row)
+
+    def layout(self, w: int, h: int) -> list[pygame.Rect | None]:
+        """Where each item goes on a w x h screen (None: can't be pointed at)."""
+        x, y, row = self._list_place(w, h)
+        return [None if it.spacer else pygame.Rect(x - 10, y + i * row - 3, self.value_x + 300, row)
+                for i, it in enumerate(self.items)]
+
+    def draw(self, surf: pygame.Surface) -> None:
+        st = self.stack
+        w, h = surf.get_size()
+        st.text(surf, st.big, self.title, GREEN, (w // 2, 50), "midtop")
+        if self.subtitle:
+            st.text(surf, st.font, self.subtitle, DIM, (w // 2, 96), "midtop")
+        self.rects = self.layout(w, h)
+        x, y, row = self._list_place(w, h)
+        for i, it in enumerate(self.items):
+            sel = i == self.selected and not it.spacer
+            if it.spacer:
+                if it.label:
+                    st.text(surf, st.small, it.label, DIM, (x, y + row // 3))
+            else:
+                col = GREEN if sel else DIM
+                st.text(surf, st.font, ("> " if sel else "  ") + it.label, col, (x, y))
+                if it.value:
+                    st.text(surf, st.font, it.value(), col, (x + self.value_x, y))
+            y += row
+        y += 10
+        for line in self.extra_lines():
+            st.text(surf, st.small, line, DIM, (x, y))
+            y += 18
+        hint = self.current().hint if self.items else ""
+        if hint and not st.capture:
+            st.text(surf, st.small, hint, DIM, (w // 2, h - 90), "midtop")
+
+
+ARROWS = {pygame.K_UP: "up", pygame.K_DOWN: "down", pygame.K_LEFT: "left", pygame.K_RIGHT: "right"}
 
 
 @dataclass
@@ -125,8 +204,10 @@ class MenuStack:
         self.message_time = 0.0
         self.font = Font(20)
         self.small = Font(14)
+        self.tiny = Font(11)
         self.big = Font(40, bold=True)
         self.on_close: Callable[[], None] | None = None
+        self.size = (1280, 720)          # of the window, as last drawn
 
     @property
     def open(self) -> bool:
@@ -144,6 +225,12 @@ class MenuStack:
             self.screens[-1].on_enter()
         elif self.on_close:
             self.on_close()
+
+    def clear(self) -> None:
+        """Drop every screen, without on_close: the game is moving on."""
+        while self.screens:
+            self.screens.pop().on_exit()
+        self.capture = None
 
     def close_all(self) -> None:
         while self.screens:
@@ -228,14 +315,10 @@ class MenuStack:
         scr = self.screens[-1]
         if e.type == pygame.KEYDOWN:
             k = e.key
-            if k in (pygame.K_UP,):
-                scr.move(-1)
-            elif k in (pygame.K_DOWN, pygame.K_TAB):
+            if k in ARROWS:
+                scr.nav(ARROWS[k])
+            elif k == pygame.K_TAB:
                 scr.move(+1)
-            elif k == pygame.K_LEFT:
-                scr.act("left")
-            elif k == pygame.K_RIGHT:
-                scr.act("right")
             elif k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 scr.act("select")
             elif k in (pygame.K_BACKSPACE, pygame.K_DELETE):
@@ -271,12 +354,13 @@ class MenuStack:
             return
         scr = self.screens[-1]
         for a in self.input.nav_events(dt):
-            if a == "up":
-                scr.move(-1)
-            elif a == "down":
-                scr.move(+1)
-            elif a in ("left", "right", "select"):
-                scr.act(a)
+            if a in ("up", "down", "left", "right"):
+                scr.nav(a)
+            elif a == "select" or (a == "start" and not self.screens[0].closable):
+                scr.act("select")
+                if not self.open:
+                    return
+                scr = self.screens[-1]
             elif a == "back":
                 scr.back()
                 if not self.open:
@@ -287,7 +371,7 @@ class MenuStack:
                 return
 
     # ---- drawing --------------------------------------------------------
-    def _blit(self, surf, font, text, color, pos, anchor="topleft"):
+    def text(self, surf, font, text, color, pos, anchor="topleft"):
         img = font.render(text, True, color)
         r = img.get_rect(**{anchor: pos})
         surf.blit(img, r)
@@ -296,51 +380,29 @@ class MenuStack:
     def draw(self, surf: pygame.Surface) -> None:
         if not self.open:
             return
-        w, h = surf.get_size()
-        shade = pygame.Surface((w, h), pygame.SRCALPHA)
-        shade.fill((0, 0, 0, 190))
-        surf.blit(shade, (0, 0))
+        w, h = self.size = surf.get_size()
         scr = self.screens[-1]
-        self._blit(surf, self.big, scr.title, GREEN, (w // 2, 50), "midtop")
-        if getattr(scr, "subtitle", ""):
-            self._blit(surf, self.font, scr.subtitle, DIM, (w // 2, 96), "midtop")
-
-        n = len(scr.items)
-        row = 30 if n <= 16 else max(20, (h - 220) // n)
-        y = max(140, (h - n * row) // 2 - 20)
-        lx, vx = w // 2 - 320, w // 2 + 60
-        scr.rects = []
-        for i, it in enumerate(scr.items):
-            sel = i == scr.selected and not it.spacer
-            if it.spacer:
-                if it.label:
-                    self._blit(surf, self.small, it.label, DIM, (lx, y + row // 3))
-                scr.rects.append(None)
-                y += row
-                continue
-            col = GREEN if sel else DIM
-            r = self._blit(surf, self.font, ("> " if sel else "  ") + it.label, col, (lx, y))
-            if it.value:
-                vr = self._blit(surf, self.font, it.value(), col, (vx, y))
-                r = r.union(vr)
-            scr.rects.append(r.inflate(20, 6).union(pygame.Rect(lx - 10, y - 3, vx - lx + 300, row)))
-            y += row
-
-        y += 10
-        for line in scr.extra_lines():
-            self._blit(surf, self.small, line, DIM, (lx, y))
-            y += 18
-
-        hint = scr.current().hint if scr.items else ""
+        if scr.shade:
+            shade = pygame.Surface((w, h), pygame.SRCALPHA)
+            shade.fill((0, 0, 0, scr.shade))
+            surf.blit(shade, (0, 0))
+        scr.draw(surf)
         if self.capture:
             prompt = self.capture.prompt
             if self.capture.kind == "text":
                 prompt += ": " + self.capture.text + "_"
-            self._blit(surf, self.font, prompt, WARN, (w // 2, h - 110), "midtop")
-            self._blit(surf, self.small, "ENTER: OK   ESC: CANCEL" if self.capture.kind == "text"
-                       else "ESC: CANCEL", DIM, (w // 2, h - 80), "midtop")
-        elif hint:
-            self._blit(surf, self.small, hint, DIM, (w // 2, h - 90), "midtop")
-        if self.message_time > 0:
-            self._blit(surf, self.font, self.message, WARN, (w // 2, h - 140), "midtop")
-        self._blit(surf, self.small, scr.footer(), FAINT, (w // 2, h - 30), "midtop")
+            self._banner(surf, prompt, h - 110)
+            self.text(surf, self.small, "ENTER: OK   ESC: CANCEL" if self.capture.kind == "text"
+                      else "ESC: CANCEL", WARN, (w // 2, h - 78), "midtop")
+        elif self.message_time > 0:
+            self._banner(surf, self.message, h - 140)
+        self.text(surf, self.small, scr.footer(), FAINT, (w // 2, h - 30), "midtop")
+
+    def _banner(self, surf, text: str, y: int) -> None:
+        """A line that may lie over other things: on black, in a frame."""
+        img = self.font.render(text, True, WARN)
+        r = img.get_rect(midtop=(surf.get_width() // 2, y))
+        box = r.inflate(30, 10)
+        pygame.draw.rect(surf, (0, 0, 0), box)
+        pygame.draw.rect(surf, WARN, box, 1)
+        surf.blit(img, r)

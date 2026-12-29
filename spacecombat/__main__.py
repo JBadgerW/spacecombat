@@ -1,7 +1,7 @@
 """Entry point: python -m spacecombat
 
 The game starts at the title screen, with a bots-only battle playing behind
-it. Single Player sets up a match against bots (free-for-all or teams).
+it. Single Player goes on to choose a scenario (see scenarios.py).
 
 In a match: Esc (or gamepad Start) pauses, F1 shows the scoreboard while
 held, V switches between cockpit and chase view, P pauses without a menu,
@@ -21,11 +21,11 @@ from types import SimpleNamespace
 import numpy as np
 import pygame
 
-from . import config
+from . import config, scenarios
 from .audio.director import AudioDirector
 from .audio.synth import Sounds
 from .input.manager import InputManager
-from .match import MatchSetup, build_match
+from .match import MatchSetup, bot_inputs, build_match
 from .input.controls import ControlState
 from .math3d import lerp_rotation, look_rotation
 from .render.camera import Camera
@@ -41,12 +41,13 @@ from .render.starfield import SkyStars
 from .render.visor import make_hud
 from .render.wire import WireRenderer
 from .sim.events import Killed
-from .sim.rules import FFA, MatchOver, TEAMS
+from .sim.rules import FFA, MatchOver
 from .sim.tuning import AIM_ASSIST, Tuning
 from .sim.view import View, pilot_camera
 from .sim.world import DT
 from .ui.menu import MenuStack
-from .ui.menus import ConnectingMenu, MatchOverMenu, PauseMenu, TeamMenu, TitleMenu, scoreboard_lines
+from .ui.menus import (ConnectingMenu, HostMenu, MatchOverMenu, PauseMenu, ScenarioMenu, SingleMenu,
+                       TeamMenu, TitleMenu, scoreboard_lines)
 
 MAX_STEPS_PER_FRAME = 5
 DEMO_SETUP = MatchSetup(mode=FFA, bots=6, difficulty="normal", score_limit=0)
@@ -117,8 +118,9 @@ class Game:
     def _load_world(self, setup: MatchSetup, player_name: str | None) -> None:
         assist = AIM_ASSIST.get(self.cfg.get("aim_assist", "high"), 0.0)
         self.setup = setup
+        tuning = Tuning.from_overrides(scenarios.merged_tuning(setup.scenario, self.cfg.get("tuning")))
         self.world, self.player, self.bots = build_match(
-            setup, player_name, self.tuning, self.seed, aim_assist=assist)
+            setup, player_name, tuning, self.seed, aim_assist=assist)
         self._setup_view()
 
     @staticmethod
@@ -156,45 +158,45 @@ class Game:
     def to_title(self, message: str = "") -> None:
         """Back to the title screen, with a bots-only battle behind it."""
         self._close_net()
-        self.menus.screens.clear()
-        self.menus.capture = None
+        self._show_title()
+        if message:
+            self.menus.notify(message, 5.0)
+
+    def _show_title(self) -> None:
+        self.menus.clear()
         self._load_world(DEMO_SETUP, None)
         self.state = TITLE
         self.view_id = self.bots[0].ship_id
         self.audio.master = 0.35
         self.input.mouse.capture(False)
         self.menus.push(TitleMenu(self))
-        if message:
-            self.menus.notify(message, 5.0)
 
-    def start_host(self, setup: MatchSetup) -> None:
+    def open_lobby(self) -> bool:
+        """Open a LAN game that others can join, before there's a match."""
         from .net.host import HostSession
         self._close_net()
         try:
-            host = HostSession(self.cfg["player_name"], self.cfg["net"]["port"])
+            self.net = HostSession(self.cfg["player_name"], self.cfg["net"]["port"])
         except OSError as e:
             self.menus.notify(f"CAN'T HOST ON PORT {self.cfg['net']['port']}: {e.strerror or e}", 5.0)
-            return
-        self.start_match(setup)
-        self.net = host
-        host.attach(self.world, self.bots, setup, self.player.id)
-        self.hud.toast(f"HOSTING ON PORT {host.port}", 6.0)
-        for m in host.messages:
-            self.hud.toast(m, 6.0)
-        host.messages.clear()
+            return False
+        return True
+
+    def close_lobby(self) -> None:
+        """Leaving the scenario screen: nobody can join any more."""
+        self._close_net()
+
+    def change_scenario(self) -> None:
+        """End the match and choose another one. LAN players stay connected."""
+        hosting = self.net_mode == "host"
+        if hosting:
+            self.net.open_lobby()
+        self._show_title()
+        self.menus.push(HostMenu(self) if hosting else SingleMenu(self))      # what Back goes to
+        self.menus.push(ScenarioMenu(self))
 
     def play_again(self) -> None:
-        if self.net_mode == "host":
-            host = self.net
-            self.menus.screens.clear()
-            self.menus.capture = None
-            self._load_world(self.setup, self.cfg["player_name"])
-            host.attach(self.world, self.bots, self.setup, self.player.id)
-            self.state = PLAYING
-            self.view_id = self.player.id
-            self.input.mouse.capture(True)
-        else:
-            self.start_match(MatchSetup.from_cfg(self.cfg["match"]))
+        self.start_match(self.setup)
 
     def join(self, address: tuple) -> None:
         from .net.client import ClientSession
@@ -204,7 +206,7 @@ class Game:
         except OSError as e:
             self.menus.notify(f"CAN'T REACH {address[0]}: {e.strerror or e}", 5.0)
             return
-        self.menus.push(ConnectingMenu(self, self.net.address))
+        self.menus.push(ConnectingMenu(self, self.net))
 
     def choose_team(self, team: int) -> None:
         """The player picked a side in the TeamMenu: carry on connecting."""
@@ -224,8 +226,14 @@ class Game:
         if net.status in ("rejected", "lost", "closed"):
             self.to_title(net.reason or "DISCONNECTED")
             return
-        if net.status == "choosing" and not isinstance(self.menus.screens[-1], TeamMenu):
+        if net.status == "waiting" and self.state != TITLE:       # the host is choosing the next one
+            self._show_title()
+            self.menus.push(ConnectingMenu(self, net))
+        choosing = self.menus.open and isinstance(self.menus.screens[-1], TeamMenu)
+        if net.status == "choosing" and not choosing:
             self.menus.push(TeamMenu(self, lambda: net.teams))
+        elif net.status == "waiting" and choosing:                # that match is over already
+            self.menus.pop()
         if net.status == "connected" and net.new_match:
             net.new_match = False
             self._enter_client_match()
@@ -233,8 +241,7 @@ class Game:
     def _enter_client_match(self) -> None:
         """A LAN match (re)started: show the client's mirror of the host's world."""
         c = self.net
-        self.menus.screens.clear()
-        self.menus.capture = None
+        self.menus.clear()
         self.world, self.player, self.bots = c.world, c.own, []
         self._setup_view()
         self.state = PLAYING
@@ -244,13 +251,19 @@ class Game:
         self.hud.toast(f"JOINED {c.address[0]}", 4.0)
 
     def start_match(self, setup: MatchSetup) -> None:
-        self.menus.screens.clear()
-        self.menus.capture = None
+        self.menus.clear()
         self._load_world(setup, self.cfg["player_name"])
         self.state = PLAYING
         self.view_id = self.player.id
         self.audio.master = 1.0
         self.input.mouse.capture(True)
+        if self.net_mode == "host":
+            host = self.net
+            host.attach(self.world, self.bots, setup, self.player.id)
+            self.hud.toast(f"HOSTING ON PORT {host.port}", 6.0)
+            for m in host.messages:
+                self.hud.toast(m, 6.0)
+            host.messages.clear()
 
     def end_match(self, over: MatchOver) -> None:
         """The match has ended: show the result, after a replay if a carrier went down."""
@@ -368,7 +381,9 @@ class Game:
             self.net.view = self.pilot_view()
             self.net.tick(self.input.read(DT))      # the host runs the real game
             return []
-        inputs = {b.ship_id: b.think(world, DT) for b in self.bots}
+        inputs = bot_inputs(world, self.bots, DT)
+        if mode == "host" and self.state == TITLE:
+            mode = "local"                          # that's the demo, not our LAN match
         if mode == "host":
             inputs.update(self.net.inputs())
         if self.player is not None:
@@ -609,9 +624,10 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="spacecombat", description="Arcade wireframe combat over an enemy base")
     ap.add_argument("--quick", action="store_true",
                     help="skip the title screen and start a match with your last settings")
-    ap.add_argument("--bots", type=int, help="number of bots (with --quick)")
+    ap.add_argument("--scenario", choices=list(scenarios.BY_ID), help="which scenario (default: the last one)")
+    ap.add_argument("--bots", type=int, help="number of bots; in co-op, of enemies")
     ap.add_argument("--difficulty", choices=["drones", "easy", "normal", "ace"])
-    ap.add_argument("--teams", action="store_true", help="team match (with --quick)")
+    ap.add_argument("--teams", action="store_true", help="same as --scenario team")
     ap.add_argument("--host", action="store_true", help="host a LAN game with your last settings")
     ap.add_argument("--join", metavar="ADDRESS", help="join a LAN game, e.g. 192.168.1.20 or host:port")
     ap.add_argument("--name", help="pilot name for this run")
@@ -625,21 +641,20 @@ def main(argv: list[str] | None = None) -> None:
     if args.fullscreen:
         cfg["video"]["fullscreen"] = True
     start = None
-    if args.quick or args.bots or args.difficulty or args.teams:
-        start = MatchSetup.from_cfg(cfg["match"])
+    if args.quick or args.host or args.scenario or args.bots or args.difficulty or args.teams:
+        start = scenarios.load_setup(cfg, args.scenario or ("team" if args.teams else None))
         if args.bots:
-            start.bots = args.bots
+            setattr(start, "enemies" if start.is_coop else "bots", args.bots)
         if args.difficulty:
             start.difficulty = args.difficulty
-        if args.teams:
-            start.mode = TEAMS
     if args.name:
         cfg["player_name"] = args.name.upper()[:12]
     if args.port:
         cfg["net"]["port"] = args.port
     game = Game(cfg, seed=args.seed, start=None if (args.host or args.join) else start)
     if args.host:
-        game.start_host(start or MatchSetup.from_cfg(cfg["match"]))
+        if game.open_lobby():
+            game.start_match(start)
     elif args.join:
         from .net.client import parse_address
         game.join(parse_address(args.join, cfg["net"]["port"]))

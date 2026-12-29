@@ -432,6 +432,9 @@ class World:
     def damage(self, ship: Ship, amount: float, attacker_id: int, pos, kind: str, events: list) -> None:
         if not ship.alive or ship.invulnerable > 0:
             return
+        attacker = self.ships.get(attacker_id)
+        if ship.is_capital and attacker is not None and attacker.is_fighter:
+            attacker.hull_damage += min(amount, ship.shields)
         ship.shields -= amount
         ship.since_hit = 0.0
         ship.last_hit_time = self.time

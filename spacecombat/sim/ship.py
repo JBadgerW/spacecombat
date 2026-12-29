@@ -82,6 +82,7 @@ class Ship:
     last_hit_time: float = -99.0
     kills: int = 0
     deaths: int = 0
+    hull_damage: float = 0.0       # done to the enemy carrier
     # Missiles
     missiles: int = 0
     missile_cooldown: float = 0.0

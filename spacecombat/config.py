@@ -18,11 +18,12 @@ DEFAULTS: dict = {
     # Overrides for the game's pace (arena size, speeds, weapons): see sim/tuning.py.
     "tuning": {},
     "aim_assist": "high",           # "off", "low" or "high": your preference
-    "net": {"port": 47800, "last_address": ""},
+    # "port" is the one you host on, "join_port" the one you last joined on.
+    "net": {"port": 47800, "last_address": "", "join_port": 47800},
     "audio": {"volume": 0.7},
     "player_name": "PLAYER",
-    "match": {"mode": "ffa", "bots": 3, "difficulty": "normal", "score_limit": 10,
-              "time_limit_min": 0, "player_team": 1},
+    "scenario": "dogfight",         # the last one played, and each one's options:
+    "scenarios": {},                # {scenario id: {option: value}} (see scenarios.py)
     "keyboard": {
         # Flight-stick convention: "pitch_down" (W) pushes the nose down.
         "pitch_down": ["w", "up"],
@@ -83,6 +84,18 @@ def _merge(base: dict, over: dict) -> dict:
     return base
 
 
+def _migrate(cfg: dict) -> None:
+    """Settings from before there were scenarios kept one "match" section."""
+    old = cfg.pop("match", None)
+    if not isinstance(old, dict) or cfg["scenarios"]:
+        return
+    teams = old.pop("mode", "ffa") == "team"
+    carriers = old.pop("capitals", False)
+    cfg["scenario"] = "dogfight" if not teams else "carriers" if carriers else "team"
+    # These were left out of the file when they had the old default values.
+    cfg["scenarios"][cfg["scenario"]] = {"bots": 3, "score_limit": 10, **old}
+
+
 def load() -> dict:
     cfg = copy.deepcopy(DEFAULTS)
     path = config_path()
@@ -91,6 +104,7 @@ def load() -> dict:
             _merge(cfg, json.loads(path.read_text()))
         except (OSError, json.JSONDecodeError) as e:
             print(f"warning: ignoring bad settings file {path}: {e}")
+    _migrate(cfg)
     return cfg
 
 

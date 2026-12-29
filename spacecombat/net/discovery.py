@@ -23,6 +23,22 @@ def _udp(bind_port: int = 0, broadcast: bool = False) -> socket.socket:
     return s
 
 
+def local_addresses() -> list[str]:
+    """This computer's addresses on its networks, likeliest first. (Connecting a
+    UDP socket sends nothing: it only picks the address we would send from.)"""
+    found = []
+    for probe in ("192.0.2.1", "192.168.255.254", "10.255.255.254"):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect((probe, 9))
+                ip = s.getsockname()[0]
+            except OSError:                   # no network that way
+                continue
+        if ip not in found and not ip.startswith(("127.", "0.")):
+            found.append(ip)
+    return found
+
+
 class DiscoveryResponder:
     """Host side: answer "who's hosting?" broadcasts."""
 
@@ -101,9 +117,9 @@ class LanScanner:
             old = self.found.get(key)
             if old and old["addr"] != where and where[0].startswith("127."):
                 where = old["addr"]
-            changed |= old is None or old["addr"] != where
-            info["seen"] = now
             info["addr"] = where
+            changed |= old is None or {**old, "seen": 0} != {**info, "seen": 0}
+            info["seen"] = now
             self.found[key] = info
         for key in [k for k, v in self.found.items() if now - v["seen"] > self.EXPIRE]:
             del self.found[key]
