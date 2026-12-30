@@ -19,7 +19,7 @@ import numpy as np
 from ..math3d import lerp_rotation, look_rotation
 from ..sim.events import Hit, Killed
 from .effects import CAPITAL_BLASTS, Effects
-from .models import CAPITAL, DART, GUN, MISSILE_MODEL, PALETTE, draw_gun
+from .models import CAPITAL, CRAFT_MODELS, GUN, PALETTE, draw_gun, missile_model
 
 KEEP = 1.5               # seconds of play kept by the recorder
 LEAD = 0.8               # game seconds shown before the explosion ...
@@ -44,6 +44,7 @@ class ShipShot:
     team: int
     color: tuple
     flash: bool
+    craft: str
 
 
 @dataclass
@@ -54,7 +55,7 @@ class Frame:
     bolt_vel: np.ndarray
     bolt_life: np.ndarray
     bolt_owner: list
-    missiles: dict               # id -> (pos, dir, speed, owner)
+    missiles: dict               # id -> (pos, dir, speed, owner, craft)
     events: list = field(default_factory=list)
 
 
@@ -69,9 +70,9 @@ class Recorder:
         self.t += dt
         arena, lz = world.arena, world.lasers
         ships = {s.id: ShipShot(*poses[s.id], s.speed, s.kind, s.team, PALETTE[s.color],
-                                world.time - s.last_hit_time < 0.06)
+                                world.time - s.last_hit_time < 0.06, s.craft)
                  for s in world.ships.values() if s.alive and not s.gunner}
-        missiles = {m.id: (arena.wrap(m.pos - m.velocity * back), m.dir, m.speed, m.owner)
+        missiles = {m.id: (arena.wrap(m.pos - m.velocity * back), m.dir, m.speed, m.owner, m.craft)
                     for m in world.missiles}
         self.frames.append(Frame(self.t, ships, arena.wrap(lz.pos - lz.vel * back) if len(lz) else lz.pos,
                                  lz.vel, lz.life, lz.owner.tolist(), missiles, list(events)))
@@ -241,7 +242,7 @@ class Finale:
             if s.kind in ("gun", "turret"):
                 draw_gun(wire, surf, pos, R, color)
             else:
-                wire.draw_model(surf, CAPITAL if s.kind == "capital" else DART, pos, R, color)
+                wire.draw_model(surf, CAPITAL if s.kind == "capital" else CRAFT_MODELS[s.craft], pos, R, color)
 
         if self.exploded and not self.broken:        # (dead, so not in the last frame)
             wire.draw_model(surf, CAPITAL, self.wreck, self.killed.R, PALETTE[lost.color])
@@ -252,11 +253,11 @@ class Finale:
                        [o for o, ok in zip(a.bolt_owner, live) if ok])
 
         now = {}
-        for mid, (pos, d, speed, owner) in a.missiles.items():
+        for mid, (pos, d, speed, owner, craft) in a.missiles.items():
             n = b.missiles.get(mid) if b is not None else None
             pos = arena.wrap(pos + (arena.delta(pos, n[0]) * alpha if n is not None else d * speed * coast))
             ship = self.world.ships.get(owner)
-            wire.draw_model(surf, MISSILE_MODEL, pos, look_rotation(d),
+            wire.draw_model(surf, missile_model(craft), pos, look_rotation(d),
                             PALETTE[ship.color] if ship else (255, 255, 255))
             tail = arena.wrap(pos - d * 7)
             if mid in self.trails:

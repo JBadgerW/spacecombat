@@ -356,7 +356,7 @@ class VisorHud(Hud):
         x = -SIDE - 18
         color = HUD_GREEN if frac > 0.5 else WARN if frac > CRITICAL else DANGER
         self._put(surf, "SHIELD", A.mid(x, -155), HUD_DIM, 8.5, "r")
-        self._put(surf, f"{math.ceil(frac * 100)}", A.mid(x, -134), color, 20, "r")
+        self._put(surf, f"{math.ceil(frac * player.spec.max_shields)}", A.mid(x, -134), color, 20, "r")
         wait = player.spec.regen_delay - player.since_hit
         if frac < 1.0:
             self._put(surf, f"REGEN {math.ceil(wait)}" if wait > 0 else "CHARGING", A.mid(x, -112), HUD_DIM, 8.5, "r")
@@ -386,7 +386,7 @@ class VisorHud(Hud):
                      polar(x, y, (ARC_R - 28) * u, a + 2.6)], color)
         for mark in (0, 50, 100):
             self._put(surf, mark, A.mid(*polar(ARC_X, 0, ARC_R + 14, heat_angle(mark / 100))), HUD_DIM, 8.5)
-        value = f"{math.ceil(heat * player.cool_time(world.tuning.laser))}S" if hot else f"{heat * 100:.0f}"
+        value = f"{math.ceil(heat * player.cool_time(world.kit(player).laser))}S" if hot else f"{heat * 100:.0f}"
         self._put(surf, "LOCKED" if hot else "GUN HEAT", A.mid(SIDE + 6, 110), color if hot else HUD_DIM, 8.5)
         self._put(surf, value, A.mid(SIDE + 6, 131), color, 20)
 
@@ -456,7 +456,7 @@ class VisorHud(Hud):
             self._put(surf, ship.name, (x, y - size - 26 * u), color, 10, "c")
             self._put(surf, f"{dist:.0f}", (x, y + size + 13 * u), color, 11, "c")
             self._lock(surf, x, y, half, player.lock_progress)
-            lead = lead_point(rel, ship.velocity, world.tuning.laser.speed + player.speed)
+            lead = lead_point(rel, ship.velocity, world.kit(player).laser.speed + player.speed)
             lc = camera.to_camera((lead + cam_off)[None, :])[0]
             if lc[2] > camera.near:
                 lx, ly = (float(v) for v in camera.project(lc[None, :])[0])
@@ -529,9 +529,12 @@ class VisorHud(Hud):
         else:
             state, col = "READY", HUD_GREEN
         self._put(surf, state, A.foot(466, -122), col, 9.5)
-        carried = max(1, world.tuning.missile.carried)
-        pitch = min(17.0, 68.0 / carried)
-        self._put(surf, "MISSILES", A.foot(788, -122), HUD_DIM, 8.5, "r")
+        kit = world.kit(player)
+        carried = kit.missile.carried
+        pitch = min(17.0, 68.0 / max(1, carried))
+        self._put(surf, kit.ordnance, A.foot(788, -122), HUD_DIM, 8.5, "r")
+        if not carried:
+            self._put(surf, "NONE", A.foot(798, -122), HUD_DIM, 9.5)
         k = pitch / 17.0
         for i in range(carried):
             x, y = 804 + i * pitch, -122

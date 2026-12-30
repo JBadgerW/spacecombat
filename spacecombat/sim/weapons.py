@@ -161,6 +161,8 @@ class MissileSpec:
     damage: float = 45.0          # two hits leave a fresh ship alive: lasers still matter
     fuse: float = 4.0             # proximity fuse: added to the ship's radius
     length: float = 9.0
+    # Where they leave the ship from, in turn (ship-local: x right, y up, z forward).
+    rails: tuple = ((0.0, -4.0, 8.0),)
 
 
 MISSILE = MissileSpec()
@@ -177,6 +179,7 @@ class Missile:
     speed: float
     age: float = 0.0
     gun: int = 0                  # the turret a gunner fired it from (else 0)
+    craft: str = "dart"           # the kind of ship it came from, which decides what it can do
 
     @property
     def velocity(self) -> np.ndarray:

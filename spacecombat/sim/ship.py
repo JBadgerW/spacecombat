@@ -39,6 +39,7 @@ class ShipSpec:
     turn_response: float = 7.0     # how quickly turn rate follows the stick (1/s)
     throttle_rate: float = 0.7     # throttle fraction per second at full input
     radius: float = 20.0           # body radius (ramming, missile fuse)
+    hit_radius: float = 0.0        # laser bolts hit within this of its centre (0 = the laser's own)
     max_shields: float = 100.0
     shield_regen: float = 6.0      # points / second ...
     regen_delay: float = 5.0       # ... once this long has passed without a hit
@@ -58,6 +59,11 @@ class Ship:
     sector: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=int))
     aim_assist: float = 0.0        # radians; the pilot's preference (bots use 0)
     kind: str = "fighter"          # "fighter", "capital" or "turret" (capital.py), or "gun" (terrain.py)
+
+    # Fighters only: which ship it is (see hangar.py). A pilot who asks for another
+    # gets it when they next respawn; world.fit() brings `spec` into line.
+    craft: str = "dart"
+    wanted_craft: str = "dart"
 
     # Turrets only: the capital ship it's mounted on, and where (ship-local)
     carrier: "Ship | None" = field(default=None, repr=False, compare=False)

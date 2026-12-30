@@ -12,7 +12,7 @@ told to WAIT; they keep saying HELLO, and are let in once a match starts.
 Players can join and leave at any time. A joining player takes a bot's place
 when the match is full; a leaving player's place goes back to a bot. In a team
 game a joining player is asked for a team first (CHOOSE_TEAM), and bots change
-sides to keep the teams even. Each says whether they want a Dart or a gun, and
+sides to keep the teams even. Each says which ship they want, or a gun, and
 may ask to change during the match: the world settles who gets which gun. In co-op everyone who joins is on the host's
 side, taking the place of a wingman if there is one.
 """
@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 
 from ..input.controls import ControlState
 from .. import scenarios
-from ..match import (DART, GUN, MAX_SHIPS, MatchSetup, add_bot, balance_bots, pilots_in, place_ship,
+from ..match import (DART, GUN, MAX_SHIPS, STATIONS, MatchSetup, add_bot, balance_bots, pilots_in, place_ship,
                      remove_bot, replaceable_bots, start_in_gun)
 from ..sim.rules import TEAMS
 from ..sim.tuning import AIM_ASSIST
@@ -168,7 +168,7 @@ class HostSession:
             team = 1
         if (full or coop) and not remove_bot(w, self.bots, self.setup, team) and full:
             return None
-        ship = place_ship(w, self.setup, self._unique_name(name), team=team)
+        ship = place_ship(w, self.setup, self._unique_name(name), team=team, craft=station)
         balance_bots(w, self.bots, self.setup)
         ship.aim_assist = aim_assist
         if station == GUN:
@@ -246,7 +246,7 @@ class HostSession:
             return
         team = team if team in (1, 2) else 0
         assist = AIM_ASSIST.get(str(body.get("aim_assist", "off")), 0.0)
-        station = GUN if body.get("station") == GUN else DART
+        station = body.get("station") if body.get("station") in STATIONS else DART
         turret = int(body.get("turret", 1))
         ship = self._seat(str(body.get("name", "PILOT")), assist, team, station, turret)
         p = RemotePlayer(addr, self._next_token, ship.name, ship.id, assist, team, station, turret)
@@ -278,11 +278,12 @@ class HostSession:
         if ship is not None and "view" in body:
             ship.view = View.from_wire(body["view"])
         if ship is not None and "st" in body:
-            seq, gunner, gun_id, p.turret = (int(x) for x in body["st"])
+            seq, station, gun_id, turret = body["st"]
+            seq, gun_id, p.turret = int(seq), int(gun_id), int(turret)
             if seq > p.station_seq:                # (sent with every input, in case one is lost)
                 p.station_seq = seq
-                p.station = GUN if gunner else DART     # (for the next match too)
-                self.world.request_station(ship.id, bool(gunner), gun_id)
+                p.station = station if station in STATIONS else DART     # (for the next match too)
+                self.world.request_station(ship.id, p.station == GUN, gun_id, p.station)
 
     def _drop(self, addr, why: str) -> None:
         p = self.players.pop(addr, None)

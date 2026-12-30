@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from .ai.bot import CALLSIGNS, DIFFICULTIES, CombatBot, WanderBot
 from .sim import gunnery
+from .sim.hangar import CRAFT, DART
 from .sim.rules import FFA, TEAM_COLORS, TEAMS, MatchRules
 from .sim.tuning import Tuning
 from .sim.world import World
@@ -13,7 +14,8 @@ CROWD = 8                           # more bots than this take turns to think
 MAX_SHIPS = 8                       # pilots in a match; in co-op, on each side
 
 
-DART, GUN = "dart", "gun"           # what a player can fly (or shoot from)
+GUN = "gun"
+STATIONS = [*CRAFT, GUN]            # what a player can fly (or shoot from)
 
 
 @dataclass
@@ -29,7 +31,7 @@ class MatchSetup:
     coop: bool = False              # team mode only: all players are red, against an all-bot blue
     wingmen: int = 2                # co-op: bots on the players' side ...
     enemies: int = 4                # ... and against them (`bots` isn't used)
-    station: str = DART             # what the player mans at first: DART or GUN ...
+    station: str = DART             # what the player mans at first: one of STATIONS ...
     turret: int = 1                 # ... and which of their carrier's turrets, from the bow (if there is one)
     scenario: str = ""              # its id in scenarios.py ("" = none in particular)
 
@@ -61,7 +63,7 @@ def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | Non
     if player_name:
         team = 1 if setup.is_coop else setup.player_team if setup.mode == TEAMS else 0
         color = TEAM_COLORS[team] if team else 0
-        player = world.add_ship(player_name, team=team, color=color)
+        player = world.add_ship(player_name, team=team, color=color, craft=setup.station)
         player.aim_assist = aim_assist
         if setup.station == GUN:
             start_in_gun(world, player, setup.turret)
@@ -142,14 +144,14 @@ def free_callsign(world) -> str:
 
 
 def place_ship(world, setup: MatchSetup, name: str, avoid_team: int = 0, team: int = 0,
-               armed: bool = False):
+               armed: bool = False, craft: str = DART):
     """Add a ship with a sensible color, on `team` if given (team games only),
     otherwise on the smaller one. `armed` ships (bots) start every life with
     missiles and full-rate guns."""
     if setup.mode == TEAMS:
         team = team or smaller_team(world, avoid_team)
-        return world.add_ship(name, team=team, color=TEAM_COLORS[team], armed=armed)
-    return world.add_ship(name, team=0, color=free_color(world), armed=armed)
+        return world.add_ship(name, team=team, color=TEAM_COLORS[team], armed=armed, craft=craft)
+    return world.add_ship(name, team=0, color=free_color(world), armed=armed, craft=craft)
 
 
 def add_bot(world, bots: list, setup: MatchSetup, avoid_team: int = 0, team: int = 0):

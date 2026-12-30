@@ -177,8 +177,8 @@ The title screen has three tiles: **Single Player**, **Host LAN Game** and
 2. **Choose a scenario** (single player, or the host). The empty frames are for
    scenarios still to come.
 3. **Briefing:** the scenario's goal and its options: how many bots, how good
-   they are, score and time limits, power-ups. **You Fly** picks a Dart or a
-   [gun turret](#playing-as-a-gunner). Then **Launch**. Options are
+   they are, score and time limits, power-ups. **You Fly** picks one of the
+   [ships](#the-ships) or a [gun turret](#playing-as-a-gunner). Then **Launch**. Options are
    remembered for each scenario separately.
 
 After a match, or from the pause menu, **Change Scenario** goes back to step 2.
@@ -285,8 +285,8 @@ carriers. Someone joining a LAN game chooses on the Join screen.
 - **Friendly fire:** your own side's pilots can hit a turret with a player in it
   (nobody scores for that, and friendly bots don't aim at it). Turrets that run
   themselves are still safe from their own side.
-- **Changing over:** pause menu, **Change Station**: a Dart, or any free gun. What
-  you leave blows up at once. A Dart drops its missiles and rapid-fire guns; a
+- **Changing over:** pause menu, **Change Station**: any ship, or any free gun. What
+  you leave blows up at once. A ship drops its missiles and rapid-fire guns; a
   gun is gone for its usual rebuilding time (4 minutes on a carrier, 30 seconds
   on the ground). It takes 3 seconds and doesn't count as a death.
 - A gunner is one of the pilots in the match, and scores like one.
@@ -296,9 +296,36 @@ How fast a manned gun swings is under `gunner` in the tuning (see
 second, `spin_up` and `spin_down` for how quickly it starts and stops. `fire_rate`
 is how many times faster it fires than a gun that runs itself.
 
+## The ships
+
+Pick one under **You Fly** in the briefing (or on the Join screen), or change
+during a match: pause menu, **Change Station**. Bots all fly Darts.
+
+| | Dart | Gnat | Anvil | Maul |
+|---|---|---|---|---|
+| Role | all-rounder | dogfighter | heavy gunship | torpedo bomber |
+| Speed | 85-380 | 70-330 | 60-270 | 65-300 |
+| Turn (degrees/s) | 69 | 115 | 43 | 40 |
+| Steepest climb | 34 deg | 46 deg | 26 deg | 26 deg |
+| Shields | 100 | 55 | 220 | 150 |
+| Laser damage, a second at the full rate | 100 | 67 | 167 | 63 |
+| Bolts hit within | 30 | 22 | 42 | 40 |
+| Carries | 4 missiles | none | 4 missiles | 2 torpedoes |
+
+- **Gnat:** can't lock or carry missiles, and leaves missile pickups for others.
+- **Anvil:** its four cannons overheat in 2.5 seconds instead of 3.
+- **Maul:** starts every life with both torpedoes. Each does 250 damage, so five sink
+  a carrier. They're slower than missiles (450) and turn wide. A missile pickup
+  reloads them.
+- You start with half-rate guns in every ship, as described below.
+
+The numbers are in `spacecombat/sim/hangar.py`. To try others, put them under
+`craft` in the tuning (see [the pace of the game](#the-pace-of-the-game)). More ideas are in
+`docs/ship-hangar.html`: open it in a browser.
+
 ## Starting out and drops
 
-- You start every life, including the first, with **no missiles** and guns that
+- You start every life, including the first, with **no missiles** (except in a Maul) and guns that
   fire at **half the full rate** (about 4 shots a second instead of 8).
 - Bots always start with four missiles and full-rate guns.
 - A destroyed fighter, player or bot, **drops what it had**: a missile pickup
@@ -323,7 +350,7 @@ them when they need one, or when one is close and no fight is.
 
 ## Missiles
 
-- You carry up to 4, and have to pick them up: see "Starting out and drops"
+- Most ships carry up to 4, and have to pick them up: see "Starting out and drops"
   above. Keep your target within about 12 deg of the nose for 1 second to
   lock: a diamond closes in with rising beeps, then turns red with a steady
   tone. Press missile to launch.
@@ -342,11 +369,16 @@ them when they need one, or when one is close and no fight is.
 One set of rules for everyone (you, the bots, and every machine in a LAN
 game: the host's rules are sent to everyone who joins). The base is 4,000
 units across both ways (6,000 in the carrier scenarios), the ceiling is at 650 and you can see 1,800 units.
-Ships fly at 85-380 and turn at up to 1.2 radians a second. Every number
+A Dart flies at 85-380 and turns at up to 1.2 radians a second. Every number
 lives in `spacecombat/sim/tuning.py` (the structures and guns are under
 `terrain` and `guns`), and you can override any of them in `settings.json`:
 
     "tuning": {"ceiling": 800, "ship": {"max_speed": 500}, "guns": {"count": 5}}
+
+`ship`, `laser` and `missile` are the Dart's, and the other ships' wherever they don't
+have their own. To change one of those, name it under `craft`:
+
+    "tuning": {"craft": {"gnat": {"ship": {"yaw_rate": 1.8}, "laser": {"damage": 9}}}}
 
 ## LAN games
 

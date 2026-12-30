@@ -3,6 +3,12 @@ Notes for Development
 
 # To Do
 
+1. More ships. Twelve ideas, with drawings and stats, are in docs/ship-hangar.html
+(open it in a browser), and online at https://claude.ai/artifact/9UECXXWtr9P4dD4rH7gLqG
+Gnat, Anvil and Maul are in the game: play-test them and adjust their numbers.
+Still ideas: Needle, Longbow, Quiver, Switchblade, Wraith, Scorpion, Tusk,
+Shepherd, Sower.
+
 
 # Finished
 

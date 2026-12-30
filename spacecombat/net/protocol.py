@@ -21,10 +21,11 @@ import numpy as np
 
 from ..input.controls import ControlState
 from ..sim import events as ev
+from ..sim.hangar import known
 from ..sim.rules import MatchOver
 
 MAGIC = b"SC"
-VERSION = 11
+VERSION = 12
 GAME_PORT = 47800
 DISCOVERY_PORT = 47801
 MAX_PACKET = 65000
@@ -92,7 +93,7 @@ def controls_from_wire(w) -> ControlState:
 SHIP_FIELDS = ("alive", "throttle", "shields", "kills", "deaths", "missiles", "lock_progress",
                "incoming", "target_id", "invulnerable", "respawn_timer", "last_hit_time", "rapid",
                "full_rate", "heat", "overheated", "overheats", "hull_damage",
-               "gunner", "post", "manned_by", "missile_cooldown", "reload_timer")
+               "gunner", "post", "manned_by", "missile_cooldown", "reload_timer", "craft")
 
 
 def ship_to_wire(s) -> list:
@@ -102,13 +103,13 @@ def ship_to_wire(s) -> list:
             round(s.respawn_timer, 2), round(s.last_hit_time, 3), round(s.rapid, 2),
             int(s.full_rate), round(s.heat, 4), int(s.overheated), s.overheats,
             round(s.hull_damage), int(s.gunner), s.post, s.manned_by,
-            round(max(0.0, s.missile_cooldown), 2), round(s.reload_timer, 1)]
+            round(max(0.0, s.missile_cooldown), 2), round(s.reload_timer, 1), s.craft]
 
 
 def ship_from_wire(w) -> dict:
     (sid, pos, rot, ang, sector, alive, throttle, shields, kills, deaths, missiles, lock, incoming,
      target, invuln, respawn, last_hit, rapid, full_rate,
-     heat, overheated, overheats, hull_damage, gunner, post, manned_by, missile_cooldown, reload_timer) = w
+     heat, overheated, overheats, hull_damage, gunner, post, manned_by, missile_cooldown, reload_timer, craft) = w
     return {"id": int(sid), "pos": _arr(pos), "R": rot_from_wire(rot), "ang_vel": _arr(ang),
             "sector": np.array(sector, dtype=int), "alive": bool(alive), "throttle": float(throttle),
             "shields": float(shields), "kills": int(kills), "deaths": int(deaths),
@@ -118,7 +119,8 @@ def ship_from_wire(w) -> dict:
             "full_rate": bool(full_rate), "heat": float(heat), "overheated": bool(overheated),
             "overheats": int(overheats), "hull_damage": float(hull_damage),
             "gunner": bool(gunner), "post": int(post), "manned_by": int(manned_by),
-            "missile_cooldown": float(missile_cooldown), "reload_timer": float(reload_timer)}
+            "missile_cooldown": float(missile_cooldown), "reload_timer": float(reload_timer),
+            "craft": known(craft)}
 
 
 # ---- power-ups ------------------------------------------------------------
@@ -138,14 +140,14 @@ def roster_entry(s, is_bot: bool) -> list:
 # ---- missiles -------------------------------------------------------------
 def missile_to_wire(m) -> list:
     return [m.id, m.owner, m.team, m.target_id, _v(m.pos), _v(m.dir, 4), round(m.speed, 1),
-            round(m.age, 2)]
+            round(m.age, 2), m.craft]
 
 
 def missile_from_wire(w):
     from ..sim.weapons import Missile
-    mid, owner, team, target, pos, d, speed, age = w
+    mid, owner, team, target, pos, d, speed, age, craft = w
     return Missile(int(mid), int(owner), int(team), int(target), _arr(pos), _arr(d),
-                   float(speed), float(age))
+                   float(speed), float(age), craft=known(craft))
 
 
 # ---- events ---------------------------------------------------------------

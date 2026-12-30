@@ -161,9 +161,9 @@ class ClientSession:
         self.started = time.monotonic()
         self.last_hello = 0.0
 
-    def change_station(self, gunner: bool, gun_id: int = 0) -> None:
-        """Ask the host for a gun (0 = any), or a Dart."""
-        self.station, self.station_gun = GUN if gunner else DART, gun_id
+    def change_station(self, gunner: bool, gun_id: int = 0, craft: str = DART) -> None:
+        """Ask the host for a gun (0 = any), or a ship."""
+        self.station, self.station_gun = GUN if gunner else craft, gun_id
         self.station_seq += 1
         self.turret = gunnery.turret_number(self.world, self.world.ships.get(gun_id)) or self.turret
 
@@ -252,6 +252,7 @@ class ClientSession:
         was_alive = ship.alive
         for k in P.SHIP_FIELDS:
             setattr(ship, k, st[k])
+        self.world.fit(ship)
         if not st["alive"]:
             ship.pos, ship.R = st["pos"], st["R"]
             ship.snap()
@@ -268,7 +269,7 @@ class ClientSession:
                 gunnery.turn(ship, gun, ctl, DT, self.world.tuning)
             elif not ship.gunner:
                 ship.step(ctl, DT, self.world.arena)
-                ship.update_heat(ctl.fire, self.world.tuning.laser, DT)
+                ship.update_heat(ctl.fire, self.world.kit(ship).laser, DT)
         if gun is not None:
             self._man_gun(ship, gun)
         jump = float(np.linalg.norm(self.world.arena.delta(before, ship.pos)))
@@ -284,7 +285,7 @@ class ClientSession:
         recent = list(self.history)[-INPUT_REDUNDANCY:]
         self._send(P.INPUT, {"in": [[s, P.controls_to_wire(c)] for s, c in recent],
                              "ackev": self.last_event, "view": self.view.to_wire(),
-                             "st": [self.station_seq, int(self.station == GUN), self.station_gun, self.turret]})
+                             "st": [self.station_seq, self.station, self.station_gun, self.turret]})
         ship = self.own
         w = self.world
         gun = self._own_gun()
@@ -322,12 +323,12 @@ class ClientSession:
     def _predict_fire(self, ship, ctl: ControlState) -> None:
         """Show our own bolts immediately (the host fires the real ones)."""
         w = self.world
-        laser = w.tuning.laser
+        laser = w.kit(ship).laser
         self.fire_cooldown = max(0.0, self.fire_cooldown - DT)
         ship.update_heat(ctl.fire or self.fire_cooldown > 0, laser, DT)
         if not ctl.fire or self.fire_cooldown > 0 or ship.overheated:
             return
-        muzzle = np.array(laser.muzzles[self.cannon])
+        muzzle = np.array(laser.muzzles[self.cannon % len(laser.muzzles)])
         self.cannon = (self.cannon + 1) % len(laser.muzzles)
         pos = w.arena.wrap(ship.pos + muzzle @ ship.R)
         speed = laser.speed + ship.speed
@@ -382,7 +383,7 @@ class ClientSession:
         if gun is not None and gun.gunner:
             gun = w.ships.get(gun.post)
         if gun is None or not (gun.is_gun or gun.is_turret):
-            return w.tuning.laser.life
+            return (w.kit(gun) if gun is not None else w.tuning).laser.life
         return gunnery.bolt_life(gunnery.stats(w.tuning, gun))
 
     def _remove_bolt_near(self, owner: int, pos) -> None:
@@ -434,6 +435,7 @@ class ClientSession:
             ship.snap()
             for k in P.SHIP_FIELDS:
                 setattr(ship, k, sa[k])
+            w.fit(ship)
             ship.sector = sa["sector"]
         # Missiles, matched by id across the two snapshots.
         mb = {m.id: m for m in b[2]}

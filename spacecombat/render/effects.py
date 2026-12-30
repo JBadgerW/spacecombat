@@ -9,7 +9,7 @@ import numpy as np
 
 from ..sim.arena import Arena
 from ..sim.events import Hit, Impact, Killed, MissileGone
-from .models import CAPITAL, DART, PALETTE
+from .models import CAPITAL, CRAFT_MODELS, DART, PALETTE
 from .wire import WireRenderer
 
 WHITE = (255, 255, 255)
@@ -87,7 +87,8 @@ class Effects:
                 if ship is not None and ship.is_capital:
                     self.explode_capital(e.pos, e.R, color)
                 else:
-                    self.explode(e.pos, e.R, e.vel, color)
+                    self.explode(e.pos, e.R, e.vel, color,
+                                 model=CRAFT_MODELS[ship.craft] if ship is not None else DART)
             elif isinstance(e, Hit):
                 self.sparks(e.pos, {"laser": 6, "ram": 14, "missile": 30}.get(e.kind, 8))
             elif isinstance(e, (MissileGone, Impact)):

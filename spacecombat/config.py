@@ -19,7 +19,7 @@ DEFAULTS: dict = {
     "tuning": {},
     "aim_assist": "high",           # "off", "low" or "high": your preference
     # "port" is the one you host on, "join_port" the one you last joined on.
-    # "station" (dart or gun) and "turret" (1-3) are what you man in games you join.
+    # "station" (dart, gnat, anvil, maul or gun) and "turret" (1-3) are what you man in games you join.
     "net": {"port": 47800, "last_address": "", "join_port": 47800,
             "station": "dart", "turret": 1},
     "audio": {"volume": 0.7},

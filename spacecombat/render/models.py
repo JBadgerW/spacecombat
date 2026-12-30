@@ -51,6 +51,69 @@ DART = Model.build(
     ],
 )
 
+def _mirrored(name: str, points: dict, lines: str) -> Model:
+    """A model that is the same on both sides. `points` are named and lie on the
+    centre line or right of it; each one on the right gets a twin on the left,
+    called "-" + its name. `lines` are runs of names ("a b c" is a line from a to
+    b to c), separated by commas, and are mirrored too."""
+    index, verts = {}, []
+    for n, (x, y, z) in points.items():
+        index[n] = len(verts)
+        verts.append((x, y, z))
+        if x:
+            index["-" + n] = len(verts)
+            verts.append((-x, y, z))
+
+    def twin(n):
+        return n[1:] if n[0] == "-" else "-" + n if "-" + n in index else n
+    edges = {}                                   # (a dict, to keep their order)
+    for run in lines.split(","):
+        names = run.split()
+        for a, b in zip(names, names[1:]):
+            for p, q in ((a, b), (twin(a), twin(b))):
+                edges[tuple(sorted((index[p], index[q])))] = True
+    return Model.build(name, verts, list(edges))
+
+
+# "Gnat": a stubby hexagonal pod with forward-swept wings on its centre line and
+# four tail fins, the same above and below.
+GNAT = _mirrored(
+    "gnat",
+    dict(a=(2.5, 4, 10), b=(5, 0, 10), c=(2.5, -4, 10),             # front ring
+         d=(3.5, 6, 0), e=(7, 0, 0), f=(3.5, -6, 0),                # middle ring
+         g=(2, 3.5, -9), h=(4, 0, -9), i=(2, -3.5, -9),             # rear ring
+         tip=(17, 0, 9), tail=(15, 0, 1),                           # wings
+         up=(8, 11, -13), down=(8, -11, -13)),                      # fins
+    "-a a b c -c, -d d e f -f, -g g h i -i, a d g, b e h, c f i,"
+    "e tip tail h, e tail, d up g, f down i")
+
+# "Anvil": a broad, blunt slab with two cannons on each side.
+ANVIL = _mirrored(
+    "anvil",
+    dict(a=(7, 4, 22), b=(10, -4, 22), c=(13, 8, 0), d=(16, -6, 0), e=(11, 8, -22), f=(14, -6, -22),   # hull
+         top=(0, 13, 2), spine=(0, 11, -16),
+         w1=(29, -1, 2), w2=(29, -1, -15),                          # stub wings
+         g1=(21, -1, 4), g2=(21, -1, 27), h1=(28, -1, 2.5), h2=(28, -1, 22),        # cannons
+         x=(4, 5, -23), y=(4, -3, -23), z=(10, 1, -23)),            # engines
+    "-a a b -b, a c e -e, b d f -f, c d, e f, c top a, top spine e, d g1 w1 w2 f, c w1,"
+    "g1 g2, h1 h2, x y z x")
+
+# "Maul": a deep-bodied bomber with a torpedo on each wingtip and a tall tail,
+# the same above and below the tailplane.
+MAUL = _mirrored(
+    "maul",
+    dict(n=(4, 1, 26), nb=(4, -4, 26), a=(8, 6, 10), b=(8, -5, 10), c=(6, 5, -10), d=(6, -4, -10),     # body
+         top=(0, 10, 8), e=(2, 2, -32), eb=(2, -1, -32),
+         r1=(8, 3, 8), r2=(6.5, 3, -8), w1=(28, 3, 3), w2=(28, 3, -7),                                 # wings
+         h=(14, 3, -34), h1=(14, 3, -28), up=(14, 12, -36), down=(14, -6, -36),                        # tail
+         tn=(32, 3, 24), ta=(36, 3, 15), tb=(32, 7, 15), tc=(28, 3, 15), td=(32, -1, 15),              # torpedoes
+         ea=(36, 3, -12), et=(32, 7, -12), ec=(28, 3, -12), ed=(32, -1, -12)),
+    "-n n nb -nb, n a, nb b, n top, a top c, a b, a r1 r2 c, c d, b d, -c c e, d eb, -e e eb -eb,"
+    "r1 w1, w2 r2, e h1 up h eb, h1 h, h1 down h,"
+    "tn ta, tn tb, tn tc, tn td, ta tb tc td ta, ta ea, tb et, tc ec, td ed, ea et ec ed ea")
+
+CRAFT_MODELS = {"dart": DART, "gnat": GNAT, "anvil": ANVIL, "maul": MAUL}
+
 # Missile: a slim body with four tail fins.
 MISSILE_MODEL = Model.build(
     "missile",
@@ -64,6 +127,14 @@ MISSILE_MODEL = Model.build(
            (1, 5), (2, 6), (3, 7), (4, 8),
            (5, 9), (6, 10), (7, 11), (8, 12), (9, 1), (10, 2), (11, 3), (12, 4)],
 )
+
+# The Maul's torpedo: the same thing, but much fatter.
+TORPEDO_MODEL = Model.build("torpedo", MISSILE_MODEL.verts * (2.2, 2.2, 1.7), MISSILE_MODEL.edges)
+
+
+def missile_model(craft: str) -> Model:
+    return TORPEDO_MODEL if craft == "maul" else MISSILE_MODEL
+
 
 # A simple octahedron "beacon", handy for markers and debug.
 BEACON = Model.build(

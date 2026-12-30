@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Ship hangar</title>
+<meta name="claude:search" content="A hangar of twelve mock-up fighters for a wireframe space combat game, next to the Dart it already has. Pick a ship, drag to turn it, move its throttle, see it in plan, beside the Dart or in the gunsight, and compare speed, turning, shields and guns. Black ground, green vector lines, like an old vector arcade cabinet.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--g:#50ff78;--ink:#d9f7e0;--dim:#8fbd9b;--line:#1f5a30;--c:#50f0ff;--r:#ff6a6a;--y:#ffdc46}
+*{box-sizing:border-box;min-width:0}
+html{background:#000;scroll-padding-top:12px}
+body{margin:0;background:#000;color:var(--ink);font:16px/1.5 Saira,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:28px max(4vw,16px);max-width:1320px;margin:auto}
+h1,h2,h3,p{margin:0}
+h1 svg{height:34px;display:block;max-width:100%}
+h2{font-size:28px;font-weight:600;line-height:1.1;margin-bottom:10px}
+header{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;margin-bottom:18px}
+header p{max-width:62ch;color:var(--dim);flex:1 1 340px}
+.bay{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);border:1px solid var(--line)}
+.view{position:relative;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+#big{width:100%;flex:1;min-height:400px;height:0;display:block;touch-action:pan-y;cursor:grab}
+#note{padding:0 16px 10px;color:var(--dim);font-size:14px;min-height:31px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;border-top:1px solid var(--line)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.modes{display:flex;flex-wrap:wrap}
+.modes button{min-height:44px;padding:0 12px;color:var(--dim);border-bottom:2px solid transparent}
+.modes [aria-pressed=true]{color:var(--g);border-color:var(--g)}
+.cols{display:flex;margin-left:auto}
+.cols button{width:32px;height:44px;display:grid;place-items:center}
+.cols i{width:16px;height:16px;border:2px solid currentColor;display:block}
+.cols [aria-pressed=true] i{background:currentColor}
+.thr{flex-wrap:nowrap}.thr input{flex:1;height:44px;accent-color:var(--g)}
+.thr output{flex:none;width:15.5em;font-variant-numeric:tabular-nums}
+.card{padding:20px 22px}
+#name svg{height:30px;display:block;max-width:100%}
+#role{color:var(--c);font-weight:500;margin:10px 0 6px}
+.stat{display:grid;grid-template-columns:7.6em minmax(0,1fr) 6.4em;gap:10px;align-items:center;font-size:15px;line-height:1.9}
+.stat b{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+.tr{position:relative;height:10px;border:1px solid var(--line)}
+.tr i{position:absolute;inset:0 auto 0 0;background:var(--g)}
+.tr u{position:absolute;top:-5px;bottom:-5px;width:2px;background:#fff}
+#stats{margin:14px 0 4px}
+.key{font-size:13px;color:var(--dim);margin-bottom:12px}
+dl{margin:0;display:grid;grid-template-columns:7.6em minmax(0,1fr);gap:7px 10px;font-size:15px;line-height:1.4}
+dt{color:var(--dim)}dd{margin:0}
+.pro dd{color:var(--g)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.grid button{background:#000;text-align:left;padding:12px 14px 16px;display:flex;flex-direction:column;justify-content:flex-start}
+.grid button:hover{background:#04180a}
+.grid [aria-pressed=true]{background:#062410}
+.grid canvas{width:100%;height:150px;display:block}
+.grid svg{height:15px;align-self:flex-start;margin:4px 0 8px;max-width:100%}
+.grid span{font-size:15px;line-height:1.4}
+.grid .s{color:var(--g)}.grid .w{color:var(--r)}
+.sub{color:var(--dim);max-width:70ch;margin-bottom:18px}
+h3{font-size:18px;font-weight:600;color:var(--c);margin:28px 0 10px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 48px}
+.two h2{font-size:22px}.two li{margin-bottom:8px}ul,ol{padding-left:1.2em;margin:0}
+@media(max-width:820px){.bay{grid-template-columns:minmax(0,1fr)}.view{border-right:0;border-bottom:1px solid var(--line)}#big{flex:none;height:330px;min-height:0}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid canvas{height:110px}h1 svg{height:26px}.cols{margin-left:0}.thr{flex-wrap:wrap}.thr output{width:100%}.stat,dl{grid-template-columns:6.4em minmax(0,1fr) 5.6em;font-size:14px}dl{grid-template-columns:6.4em minmax(0,1fr)}}
+</style></head><body>
+<main class="band">
+<header><h1 id="title" aria-label="Ship hangar"></h1>
+<p>Twelve candidates to fly alongside the Dart. Every ship is drawn from points and lines in the game's own model format. The numbers are first guesses in the game's own units, and still to be play-tested. Gnat, Anvil and Maul are in the game now.</p></header>
+<section class="bay" id="bay">
+<div class="view"><canvas id="big" role="img" aria-label="Wireframe of the selected ship"></canvas>
+<p id="note"></p>
+<div class="bar thr"><label for="thr">Throttle</label><input id="thr" type="range" min="0" max="100" value="50"><output id="spd" for="thr"></output></div>
+<div class="bar"><div class="modes" id="modes"></div><div class="cols" id="cols" aria-label="Ship color"></div></div></div>
+<div class="card"><h2 id="name"></h2><p id="role"></p><p id="fly"></p><div id="stats"></div><p class="key">The white mark on each bar is the Dart. Guns are shown at full rate, racks full.</p><dl id="dl"></dl></div>
+</section>
+</main>
+<section class="band"><h2>The line-up</h2><p class="sub">Pick one to bring it into the bay above.</p>
+<div id="cards"></div></section>
+<section class="band two">
+<div><h2>What the rest would take</h2><ul>
+<li><b>Needle, Longbow and Quiver.</b> A wireframe and a set of numbers each. The game now gives every ship its own.</li>
+<li><b>The other six.</b> Each also needs its own rule, HUD cue and sound. Wraith, Shepherd and Sower need the most.</li>
+<li><b>Bots.</b> They all fly the Dart, and are tuned for it.</li></ul></div>
+<div><h2>What I'd add next</h2><ol>
+<li><b>Shepherd,</b> because it gives a co-op team someone to protect.</li>
+<li><b>Switchblade</b> for the show-off. The wings are the fun part.</li></ol></div>
+</section>
+<script>
+{
+const D={"models":{"dart":{"v":[[0.0,0.0,24.0],[0.0,4.5,4.0],[-5.0,0.0,2.0],[5.0,0.0,2.0],[0.0,-3.5,4.0],[-5.0,2.5,-14.0],[5.0,2.5,-14.0],[5.0,-2.5,-14.0],[-5.0,-2.5,-14.0],[-22.0,-1.0,-16.0],[22.0,-1.0,-16.0],[0.0,10.0,-17.0],[0.0,3.0,-6.0]],"e":[[0,1],[0,2],[0,3],[0,4],[1,2],[1,3],[4,2],[4,3],[2,5],[2,8],[3,6],[3,7],[1,5],[1,6],[4,7],[4,8],[5,6],[6,7],[7,8],[8,5],[2,9],[9,8],[3,10],[10,7],[12,11],[11,5],[11,6]]},"needle":{"v":[[0.0,0.0,42.0],[0.0,4.0,8.0],[0.0,-3.0,6.0],[3.5,0.0,6.0],[-3.5,0.0,6.0],[3.0,2.5,-20.0],[-3.0,2.5,-20.0],[3.0,-2.5,-20.0],[-3.0,-2.5,-20.0],[14.0,-1.0,-27.0],[-14.0,-1.0,-27.0],[3.3,0.0,-6.0],[-3.3,0.0,-6.0],[10.0,0.5,17.0],[-10.0,0.5,17.0],[1.8,0.0,24.0],[-1.8,0.0,24.0],[2.8,0.0,15.0],[-2.8,0.0,15.0],[0.0,11.0,-25.0],[0.0,3.4,-8.0]],"e":[[0,1],[0,2],[0,15],[0,16],[15,17],[16,18],[17,3],[18,4],[1,3],[1,4],[3,2],[4,2],[1,5],[1,6],[2,7],[2,8],[5,6],[5,7],[6,8],[7,8],[3,11],[4,12],[11,5],[12,6],[11,7],[12,8],[11,9],[12,10],[9,7],[10,8],[15,13],[16,14],[13,17],[14,18],[1,20],[20,19],[19,5],[19,6]]},"gnat":{"v":[[2.5,4.0,10.0],[-2.5,4.0,10.0],[5.0,0.0,10.0],[-5.0,0.0,10.0],[2.5,-4.0,10.0],[-2.5,-4.0,10.0],[3.5,6.0,0.0],[-3.5,6.0,0.0],[7.0,0.0,0.0],[-7.0,0.0,0.0],[3.5,-6.0,0.0],[-3.5,-6.0,0.0],[2.0,3.5,-9.0],[-2.0,3.5,-9.0],[4.0,0.0,-9.0],[-4.0,0.0,-9.0],[2.0,-3.5,-9.0],[-2.0,-3.5,-9.0],[17.0,0.0,9.0],[-17.0,0.0,9.0],[15.0,0.0,1.0],[-15.0,0.0,1.0],[8.0,11.0,-13.0],[-8.0,11.0,-13.0],[8.0,-11.0,-13.0],[-8.0,-11.0,-13.0]],"e":[[1,0],[0,2],[1,3],[2,4],[3,5],[4,5],[7,6],[6,8],[7,9],[8,10],[9,11],[10,11],[13,12],[12,14],[13,15],[14,16],[15,17],[16,17],[0,6],[1,7],[6,12],[7,13],[2,8],[3,9],[8,14],[9,15],[4,10],[5,11],[10,16],[11,17],[8,18],[9,19],[18,20],[19,21],[20,14],[21,15],[8,20],[9,21],[6,22],[7,23],[22,12],[23,13],[10,24],[11,25],[24,16],[25,17]]},"anvil":{"v":[[7.0,4.0,22.0],[-7.0,4.0,22.0],[10.0,-4.0,22.0],[-10.0,-4.0,22.0],[13.0,8.0,0.0],[-13.0,8.0,0.0],[16.0,-6.0,0.0],[-16.0,-6.0,0.0],[11.0,8.0,-22.0],[-11.0,8.0,-22.0],[14.0,-6.0,-22.0],[-14.0,-6.0,-22.0],[0.0,13.0,2.0],[0.0,11.0,-16.0],[29.0,-1.0,2.0],[-29.0,-1.0,2.0],[29.0,-1.0,-15.0],[-29.0,-1.0,-15.0],[21.0,-1.0,4.0],[-21.0,-1.0,4.0],[21.0,-1.0,27.0],[-21.0,-1.0,27.0],[28.0,-1.0,2.5],[-28.0,-1.0,2.5],[28.0,-1.0,22.0],[-28.0,-1.0,22.0],[4.0,5.0,-23.0],[-4.0,5.0,-23.0],[4.0,-3.0,-23.0],[-4.0,-3.0,-23.0],[10.0,1.0,-23.0],[-10.0,1.0,-23.0]],"e":[[1,0],[0,2],[1,3],[2,3],[0,4],[1,5],[4,8],[5,9],[8,9],[2,6],[3,7],[6,10],[7,11],[10,11],[4,6],[5,7],[8,10],[9,11],[4,12],[5,12],[12,0],[12,1],[12,13],[13,8],[13,9],[6,18],[7,19],[18,14],[19,15],[14,16],[15,17],[16,10],[17,11],[4,14],[5,15],[18,20],[19,21],[22,24],[23,25],[26,28],[27,29],[28,30],[29,31],[30,26],[31,27]]},"longbow":{"v":[[1.6,0.0,52.0],[-1.6,0.0,52.0],[0.0,1.6,52.0],[0.0,-1.6,52.0],[2.6,0.0,8.0],[-2.6,0.0,8.0],[0.0,2.6,8.0],[0.0,-2.6,8.0],[7.0,0.0,0.0],[-7.0,0.0,0.0],[0.0,6.5,-3.0],[0.0,-5.0,-3.0],[4.0,0.0,-20.0],[-4.0,0.0,-20.0],[0.0,3.5,-20.0],[0.0,-3.5,-20.0],[17.0,0.0,2.0],[-17.0,0.0,2.0],[26.0,0.0,-7.0],[-26.0,0.0,-7.0],[31.0,0.0,-20.0],[-31.0,0.0,-20.0],[16.0,0.0,-4.0],[-16.0,0.0,-4.0],[23.5,0.0,-11.0],[-23.5,0.0,-11.0],[0.0,0.0,-26.0]],"e":[[0,2],[1,2],[0,3],[1,3],[0,4],[1,5],[2,6],[3,7],[4,6],[5,6],[4,7],[5,7],[4,8],[5,9],[6,10],[7,11],[8,10],[9,10],[8,11],[9,11],[8,12],[9,13],[10,14],[11,15],[12,14],[13,14],[12,15],[13,15],[8,16],[9,17],[16,18],[17,19],[18,20],[19,21],[20,24],[21,25],[24,22],[25,23],[22,12],[23,13],[16,22],[17,23],[18,24],[19,25],[20,26],[21,26],[12,26],[13,26],[14,26],[15,26]]},"quiver":{"v":[[0.0,-1.0,26.0],[0.0,5.0,6.0],[5.0,0.0,4.0],[-5.0,0.0,4.0],[0.0,-4.0,4.0],[4.5,3.0,-18.0],[-4.5,3.0,-18.0],[4.5,-3.0,-18.0],[-4.5,-3.0,-18.0],[11.0,-6.0,13.0],[-11.0,-6.0,13.0],[23.0,-6.0,13.0],[-23.0,-6.0,13.0],[23.0,6.0,13.0],[-23.0,6.0,13.0],[11.0,6.0,13.0],[-11.0,6.0,13.0],[11.0,-6.0,-13.0],[-11.0,-6.0,-13.0],[23.0,-6.0,-13.0],[-23.0,-6.0,-13.0],[23.0,6.0,-13.0],[-23.0,6.0,-13.0],[11.0,6.0,-13.0],[-11.0,6.0,-13.0],[17.0,-6.0,13.0],[-17.0,-6.0,13.0],[17.0,6.0,13.0],[-17.0,6.0,13.0],[11.0,0.0,13.0],[-11.0,0.0,13.0],[23.0,0.0,13.0],[-23.0,0.0,13.0],[4.8,1.5,-2.0],[-4.8,1.5,-2.0],[4.6,1.5,-12.0],[-4.6,1.5,-12.0],[11.0,3.0,-2.0],[-11.0,3.0,-2.0],[11.0,3.0,-11.0],[-11.0,3.0,-11.0]],"e":[[0,1],[0,2],[0,3],[0,4],[1,2],[1,3],[2,4],[3,4],[1,5],[1,6],[4,7],[4,8],[2,5],[3,6],[2,7],[3,8],[6,5],[5,7],[6,8],[7,8],[25,27],[26,28],[29,31],[30,32],[33,37],[34,38],[35,39],[36,40],[33,35],[34,36],[37,39],[38,40],[9,11],[10,12],[11,13],[12,14],[13,15],[14,16],[15,9],[16,10],[17,19],[18,20],[19,21],[20,22],[21,23],[22,24],[23,17],[24,18],[9,17],[10,18],[11,19],[12,20],[13,21],[14,22],[15,23],[16,24]]},"maul":{"v":[[4.0,1.0,26.0],[-4.0,1.0,26.0],[4.0,-4.0,26.0],[-4.0,-4.0,26.0],[8.0,6.0,10.0],[-8.0,6.0,10.0],[8.0,-5.0,10.0],[-8.0,-5.0,10.0],[6.0,5.0,-10.0],[-6.0,5.0,-10.0],[6.0,-4.0,-10.0],[-6.0,-4.0,-10.0],[0.0,10.0,8.0],[2.0,2.0,-32.0],[-2.0,2.0,-32.0],[2.0,-1.0,-32.0],[-2.0,-1.0,-32.0],[28.0,3.0,3.0],[-28.0,3.0,3.0],[28.0,3.0,-7.0],[-28.0,3.0,-7.0],[8.0,3.0,8.0],[-8.0,3.0,8.0],[6.5,3.0,-8.0],[-6.5,3.0,-8.0],[14.0,3.0,-34.0],[-14.0,3.0,-34.0],[14.0,12.0,-36.0],[-14.0,12.0,-36.0],[14.0,3.0,-28.0],[-14.0,3.0,-28.0],[14.0,-6.0,-36.0],[-14.0,-6.0,-36.0],[32.0,3.0,24.0],[-32.0,3.0,24.0],[36.0,3.0,15.0],[-36.0,3.0,15.0],[32.0,7.0,15.0],[-32.0,7.0,15.0],[28.0,3.0,15.0],[-28.0,3.0,15.0],[32.0,-1.0,15.0],[-32.0,-1.0,15.0],[36.0,3.0,-12.0],[-36.0,3.0,-12.0],[32.0,7.0,-12.0],[-32.0,7.0,-12.0],[28.0,3.0,-12.0],[-28.0,3.0,-12.0],[32.0,-1.0,-12.0],[-32.0,-1.0,-12.0]],"e":[[1,0],[0,2],[1,3],[2,3],[0,4],[1,5],[2,6],[3,7],[0,12],[1,12],[4,12],[5,12],[12,8],[12,9],[4,6],[5,7],[4,21],[5,22],[21,23],[22,24],[23,8],[24,9],[8,10],[9,11],[6,10],[7,11],[9,8],[8,13],[9,14],[10,15],[11,16],[14,13],[13,15],[14,16],[15,16],[21,17],[22,18],[19,23],[20,24],[13,29],[14,30],[29,27],[30,28],[27,25],[28,26],[25,15],[26,16],[29,25],[30,26],[29,31],[30,32],[31,25],[32,26],[33,35],[34,36],[33,37],[34,38],[33,39],[34,40],[33,41],[34,42],[35,37],[36,38],[37,39],[38,40],[39,41],[40,42],[41,35],[42,36],[35,43],[36,44],[37,45],[38,46],[39,47],[40,48],[41,49],[42,50],[43,45],[44,46],[45,47],[46,48],[47,49],[48,50],[49,43],[50,44]]},"switchblade":{"v":[[0.0,0.0,30.0],[0.0,5.0,6.0],[5.0,0.0,6.0],[-5.0,0.0,6.0],[0.0,-3.0,5.0],[6.0,2.5,-20.0],[-6.0,2.5,-20.0],[6.0,-2.5,-20.0],[-6.0,-2.5,-20.0],[11.0,0.0,2.0],[-11.0,0.0,2.0],[10.0,0.0,-14.0],[-10.0,0.0,-14.0],[8.0,11.0,-23.0],[-8.0,11.0,-23.0],[6.0,2.5,-10.0],[-6.0,2.5,-10.0],[37.0,0.0,3.0],[-37.0,0.0,3.0],[36.0,0.0,-4.0],[-36.0,0.0,-4.0]],"e":[[0,1],[0,2],[0,3],[0,4],[1,2],[1,3],[2,4],[3,4],[1,5],[1,6],[4,7],[4,8],[6,5],[5,7],[6,8],[7,8],[2,9],[3,10],[9,11],[10,12],[11,5],[12,6],[11,7],[12,8],[9,17],[10,18],[17,19],[18,20],[19,11],[20,12],[15,13],[16,14],[13,5],[14,6],[15,2],[16,3]],"alt":[[0.0,0.0,30.0],[0.0,5.0,6.0],[5.0,0.0,6.0],[-5.0,0.0,6.0],[0.0,-3.0,5.0],[6.0,2.5,-20.0],[-6.0,2.5,-20.0],[6.0,-2.5,-20.0],[-6.0,-2.5,-20.0],[11.0,0.0,2.0],[-11.0,0.0,2.0],[10.0,0.0,-14.0],[-10.0,0.0,-14.0],[8.0,11.0,-23.0],[-8.0,11.0,-23.0],[6.0,2.5,-10.0],[-6.0,2.5,-10.0],[20.0,0.0,-27.0],[-20.0,0.0,-27.0],[14.0,0.0,-30.0],[-14.0,0.0,-30.0]]},"wraith":{"v":[[0.0,-1.0,24.0],[35.0,-1.0,-13.0],[-35.0,-1.0,-13.0],[29.0,-1.0,-19.0],[-29.0,-1.0,-19.0],[18.0,-1.0,-10.0],[-18.0,-1.0,-10.0],[9.0,-1.0,-19.0],[-9.0,-1.0,-19.0],[0.0,-1.0,-11.0],[0.0,6.0,4.0],[5.0,4.5,-6.0],[-5.0,4.5,-6.0],[0.0,-4.0,2.0]],"e":[[0,1],[0,2],[1,3],[2,4],[3,5],[4,6],[5,7],[6,8],[7,9],[8,9],[0,10],[10,11],[10,12],[11,7],[12,8],[11,1],[12,2],[10,1],[10,2],[11,9],[12,9],[11,12],[0,13],[13,1],[13,2],[13,7],[13,8]]},"scorpion":{"v":[[0.0,1.0,14.0],[7.0,3.0,6.0],[-7.0,3.0,6.0],[7.0,-3.0,6.0],[-7.0,-3.0,6.0],[5.0,3.0,-12.0],[-5.0,3.0,-12.0],[5.0,-3.0,-12.0],[-5.0,-3.0,-12.0],[0.0,7.0,2.0],[16.0,0.0,8.0],[-16.0,0.0,8.0],[18.0,0.0,20.0],[-18.0,0.0,20.0],[11.0,0.0,32.0],[-11.0,0.0,32.0],[13.0,0.0,17.0],[-13.0,0.0,17.0],[10.0,0.0,4.0],[-10.0,0.0,4.0],[2.5,10.0,-20.0],[-2.5,10.0,-20.0],[3.0,14.0,-19.0],[-3.0,14.0,-19.0],[3.0,20.0,-19.0],[-3.0,20.0,-19.0],[3.0,14.0,-27.0],[-3.0,14.0,-27.0],[3.0,20.0,-27.0],[-3.0,20.0,-27.0],[1.2,17.0,-27.0],[-1.2,17.0,-27.0],[1.2,17.0,-42.0],[-1.2,17.0,-42.0],[19.0,-3.0,-14.0],[-19.0,-3.0,-14.0]],"e":[[0,1],[0,2],[0,3],[0,4],[0,9],[1,3],[2,4],[1,9],[2,9],[1,5],[2,6],[3,7],[4,8],[6,5],[5,7],[6,8],[7,8],[9,5],[9,6],[1,18],[2,19],[10,12],[11,13],[12,14],[13,15],[14,16],[15,17],[16,18],[17,19],[18,10],[19,11],[3,18],[4,19],[5,20],[6,21],[20,22],[21,23],[9,20],[9,21],[20,21],[23,22],[22,24],[23,25],[24,25],[27,26],[26,28],[27,29],[28,29],[22,26],[23,27],[24,28],[25,29],[30,32],[31,33],[7,34],[8,35],[34,3],[35,4]]},"tusk":{"v":[[6.0,8.0,16.0],[-6.0,8.0,16.0],[13.0,0.0,16.0],[-13.0,0.0,16.0],[6.0,-7.0,16.0],[-6.0,-7.0,16.0],[0.0,1.0,23.0],[6.0,5.0,-4.0],[-6.0,5.0,-4.0],[9.0,0.0,-4.0],[-9.0,0.0,-4.0],[6.0,-5.0,-4.0],[-6.0,-5.0,-4.0],[5.0,4.0,-22.0],[-5.0,4.0,-22.0],[7.0,0.0,-22.0],[-7.0,0.0,-22.0],[5.0,-4.0,-22.0],[-5.0,-4.0,-22.0],[14.0,-4.0,13.0],[-14.0,-4.0,13.0],[17.0,-5.0,27.0],[-17.0,-5.0,27.0],[12.0,-3.0,42.0],[-12.0,-3.0,42.0],[12.0,-5.0,26.0],[-12.0,-5.0,26.0],[20.0,-2.0,-22.0],[-20.0,-2.0,-22.0],[18.0,-2.0,-12.0],[-18.0,-2.0,-12.0],[0.0,12.0,-22.0],[0.0,5.0,-6.0]],"e":[[1,0],[0,2],[1,3],[2,4],[3,5],[4,5],[6,0],[6,1],[6,2],[6,3],[6,4],[6,5],[8,7],[7,9],[8,10],[9,11],[10,12],[11,12],[0,7],[1,8],[2,9],[3,10],[4,11],[5,12],[14,13],[13,15],[14,16],[15,17],[16,18],[17,18],[7,13],[8,14],[9,15],[10,16],[11,17],[12,18],[2,19],[3,20],[19,21],[20,22],[21,23],[22,24],[23,25],[24,26],[25,4],[26,5],[19,25],[20,26],[9,29],[10,30],[29,27],[30,28],[27,15],[28,16],[32,31],[31,13],[31,14],[7,32],[8,32]]},"shepherd":{"v":[[0.0,0.0,28.0],[0.0,5.0,8.0],[5.0,0.0,6.0],[-5.0,0.0,6.0],[0.0,-4.0,8.0],[4.0,4.0,-10.0],[-4.0,4.0,-10.0],[4.0,-4.0,-10.0],[-4.0,-4.0,-10.0],[3.0,0.0,-22.0],[-3.0,0.0,-22.0],[8.8,21.25,-6.0],[-8.8,21.25,-6.0],[21.25,8.8,-6.0],[-21.25,8.8,-6.0],[21.25,-8.8,-6.0],[-21.25,-8.8,-6.0],[8.8,-21.25,-6.0],[-8.8,-21.25,-6.0],[8.8,21.25,-12.0],[-8.8,21.25,-12.0],[21.25,8.8,-12.0],[-21.25,8.8,-12.0],[21.25,-8.8,-12.0],[-21.25,-8.8,-12.0],[8.8,-21.25,-12.0],[-8.8,-21.25,-12.0]],"e":[[0,1],[0,2],[0,3],[0,4],[1,2],[1,3],[2,4],[3,4],[1,5],[1,6],[4,7],[4,8],[2,5],[3,6],[2,7],[3,8],[6,5],[5,7],[6,8],[7,8],[5,9],[6,10],[9,7],[10,8],[9,10],[12,11],[11,13],[12,14],[13,15],[14,16],[15,17],[16,18],[17,18],[20,19],[19,21],[20,22],[21,23],[22,24],[23,25],[24,26],[25,26],[11,19],[12,20],[13,21],[14,22],[15,23],[16,24],[17,25],[18,26],[5,11],[6,12],[7,17],[8,18],[5,19],[6,20],[7,25],[8,26]]},"sower":{"v":[[5.0,0.0,20.0],[-5.0,0.0,20.0],[0.0,5.0,8.0],[9.0,4.0,2.0],[-9.0,4.0,2.0],[9.0,-3.0,2.0],[-9.0,-3.0,2.0],[23.0,5.0,-10.0],[-23.0,5.0,-10.0],[23.0,-6.0,-10.0],[-23.0,-6.0,-10.0],[23.0,5.0,-24.0],[-23.0,5.0,-24.0],[23.0,-6.0,-24.0],[-23.0,-6.0,-24.0],[8.0,5.0,-24.0],[-8.0,5.0,-24.0],[8.0,-6.0,-24.0],[-8.0,-6.0,-24.0],[8.0,5.0,-10.0],[-8.0,5.0,-10.0],[8.0,-6.0,-10.0],[-8.0,-6.0,-10.0],[27.0,13.0,-26.0],[-27.0,13.0,-26.0],[23.0,5.0,-14.0],[-23.0,5.0,-14.0],[0.0,4.5,-18.0],[0.0,-5.5,-18.0],[0.0,-0.5,-13.0],[0.0,-0.5,-23.0],[5.0,-0.5,-18.0],[-5.0,-0.5,-18.0],[15.5,4.5,-18.0],[-15.5,4.5,-18.0],[15.5,-5.5,-18.0],[-15.5,-5.5,-18.0],[15.5,-0.5,-13.0],[-15.5,-0.5,-13.0],[15.5,-0.5,-23.0],[-15.5,-0.5,-23.0],[20.5,-0.5,-18.0],[-20.5,-0.5,-18.0],[10.5,-0.5,-18.0],[-10.5,-0.5,-18.0]],"e":[[0,1],[0,2],[1,2],[0,3],[1,4],[0,5],[1,6],[2,3],[2,4],[3,4],[5,6],[3,5],[4,6],[3,7],[4,8],[5,9],[6,10],[3,19],[4,20],[5,21],[6,22],[20,19],[19,7],[20,8],[7,11],[8,12],[11,15],[12,16],[15,16],[22,21],[21,9],[22,10],[9,13],[10,14],[13,17],[14,18],[17,18],[7,9],[8,10],[11,13],[12,14],[15,17],[16,18],[19,15],[20,16],[21,17],[22,18],[19,21],[20,22],[25,23],[26,24],[23,11],[24,12],[27,29],[27,30],[27,31],[27,32],[28,29],[28,30],[28,31],[28,32],[29,31],[29,32],[31,30],[32,30],[33,37],[34,38],[33,39],[34,40],[33,41],[34,42],[35,37],[36,38],[35,39],[36,40],[35,41],[36,42],[37,41],[38,42],[41,39],[42,40],[33,43],[34,44],[35,43],[36,44],[37,43],[38,44],[43,39],[44,40]]}},"glyphs":{"A":"060110304146 0343","B":"06003041423303 3344453606","C":"401001051646","D":"06003041453606","E":"40000646 0333","F":"400006 0333","G":"41301001051636454323","H":"0006 4046 0343","I":"1030 2026 1636","J":"404536160504","K":"0006 0340 1246","L":"000646","M":"0600234046","N":"06004640","O":"103041453616050110","P":"06003041423303","Q":"103041453616050110 2446","R":"06003041423303 2346","S":"413010010213334445361605","T":"0040 2026","U":"000516364540","V":"002640","W":"0016233640","X":"0046 4006","Y":"002340 2326","Z":"00400646","0":"103041453616050110 4105","1":"112026 1636","2":"01103041420646","3":"01103041423313 3344453616 05","4":"36300444","5":"4000023243453606","6":"40100105163645433202","7":"00404116","8":"10304142331302 0110 1304051636454433","9":"06364541301001031444"}};
+// id, role, group, spec, strong, weak, special, how it flies, best at
+// spec: min,max speed; yaw; climb(rad); shields; hit radius; bolt damage; cooldown; rack text
+const S=[
+["dart","The all-rounder you have now",0,[85,380,1.2,.6,100,30,12,.12],"No bad matchups","No standout strength","None","Easy to fly, and the yardstick for the rest.","Everything, a little","4 homing missiles"],
+["needle","Interceptor",1,[130,500,.85,.6,65,26,12,.12],"Fastest ship here","Turns wide, dies quickly","None. It is still slower than a missile (550), so it can't simply run from one.","Slash through a fight, run out the far side, come back. Its slowest speed is quick, so towers arrive fast.","Chasing runners, first to the power-ups","2 homing missiles"],
+["gnat","Dogfighter",0,[70,330,2,.8,55,22,8,.12],"Out-turns everything, hard to hit","Paper shields, light guns, no missiles","None. It climbs and dives steeper than the rest, up to 46 degrees.","Stay inside their turn and keep nibbling. One bad crash can finish you.","Close dogfights and the cavern","None"],
+["anvil","Heavy gunship",0,[60,270,.75,.45,220,42,10,.06],"Most shields, most firepower","Slow, clumsy, a huge target","None. Its four cannons overheat in 2.5 seconds instead of 3.","Point it at the problem. You can't dodge, so win the head-on.","Clearing turrets, holding ground by a carrier","4 homing missiles"],
+["longbow","Sniper",1,[75,340,1,.6,80,30,55,1.4],"Two hits destroy a Dart; one kills a ground gun","Helpless up close","None. Bolts fly twice as fast as the Dart's, over the same range, so you lead less.","Hang back by a tower, line up, breathe, fire. A miss costs you 1.4 seconds.","Picking off guns and distracted pilots","2 homing missiles"],
+["quiver","Missile boat",1,[80,350,1.05,.6,90,32,8,.16],"8 missiles, locks in 0.6 seconds","Weak guns once the rack is empty","None. Rack and lock time are numbers the game already has.","Lock, launch, turn away, repeat. Then go and find a reload.","Open ground, and turrets from a distance","8 homing missiles"],
+["maul","Torpedo bomber",0,[65,300,.7,.45,150,40,10,.16],"Sinks a carrier in 5 torpedoes, not 28 missiles","Too slow to escape a dogfight","None. Torpedoes are missiles with new numbers: 250 damage each, but slower (450) and wide-turning.","A long, straight, nervous run at the carrier while friends keep fighters off you.","Carrier Strike and Carrier Battle","2 heavy torpedoes"],
+["switchblade","Swing-wing fighter",2,[85,450,1.6,.6,85,30,12,.12,.7],"Nimble when slow, quick when fast","Never both at once","Wings follow the throttle: open they turn hard, swept they trade turning for speed.","Sweep in, chop the throttle, snap round behind them. Rewards a busy throttle hand.","Pilots who like working the lever","3 homing missiles"],
+["wraith","Stealth raider",2,[80,360,1.15,.6,70,28,14,.14],"Off enemy radar beyond 600","Thin shields, visible once it fires","Shows on radar only within 600, or for 3 seconds after firing. Missiles need 2.5 seconds to lock it.","Pick the moment, hit hard, vanish behind a tower.","LAN games, slipping past carrier turrets","2 homing missiles"],
+["scorpion","Tail gunner",2,[80,350,1,.6,110,32,10,.14],"Shoots back at whoever is chasing it","Lighter front guns","The tail gun fires by itself at enemies behind you within 700: 6 damage, 3 shots a second.","Let them get on your tail. That's the trap.","Being outnumbered","2 homing missiles"],
+["tusk","Ram ship",2,[90,420,.9,.6,140,34,10,.16],"Ramming hurts them, barely you","No missiles, must get close","Ramming nose-first deals 120 and costs you 15 (it's 45 each today). Crashes cost half.","Flat out, straight at them, and laugh.","Playing chicken, tight caverns","None"],
+["shepherd","Repair ship",2,[75,330,1.1,.6,110,32,8,.16],"Heals the friends around it","Poor hunter, obvious target","Teammates within 350 recharge at 8 a second, even while under fire.","Tuck in behind the heavies and stay alive. Your team will shout for you by name.","Co-op, escorting a Maul or Anvil","2 homing missiles"],
+["sower","Mine layer",2,[75,340,1,.6,120,38,10,.14],"Makes chasing it a bad idea","No missiles, a broad target","Drops up to 5 mines: 60 damage to an enemy within 60, gone after 45 seconds.","Lead pursuers between two towers and leave something there.","Guarding a carrier, blocking cavern gaps","5 mines"]
+].map(a=>({id:a[0],role:a[1],g:a[2],sp:a[3],pro:a[4],con:a[5],rule:a[6],fly:a[7],best:a[8],rack:a[9],...D.models[a[0]]}));
+const by=Object.fromEntries(S.map(s=>[s.id,s])),dart=S[0],$=i=>document.getElementById(i);
+const PAL=[["Green","#50ff78"],["Red","#ff5050"],["Blue","#5aa0ff"],["Yellow","#ffdc46"],["Magenta","#ff78ff"],["Cyan","#50f0ff"],["Orange","#ffa03c"],["White","#e6e6e6"]];
+const MODES=[["turn","Turntable"],["plan","Three views"],["dart","Beside the Dart"],["sight","In the gunsight"]];
+const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+let cur=dart,mode="turn",col=PAL[0][1],ang=.6,tilt=.49,drag=null,thr=.5,sweep=.5;
+// the game's stroke lettering
+const word=(t,c)=>{let d="";[...t.toUpperCase()].forEach((ch,i)=>(D.glyphs[ch]||"").split(" ").forEach(r=>{for(let k=0;k<r.length;k+=2)d+=(k?"L":"M")+(+r[k]+i*6)+" "+r[k+1]}));
+ return `<svg viewBox="-.5 -.5 ${t.length*6-1} 7" aria-hidden="true"><path d="${d}" fill="none" stroke="${c}" stroke-width=".5" stroke-linecap="round" stroke-linejoin="round"/></svg>`};
+const yaw=(s,t)=>s.sp[8]?s.sp[2]+(s.sp[8]-s.sp[2])*t:s.sp[2];
+const speed=(s,t)=>s.sp[0]+(s.sp[1]-s.sp[0])*t;
+const dps=s=>s.sp[6]/s.sp[7];
+const kill=(dmg,cd,hp)=>(Math.ceil(hp/dmg-1e-9)-1)*cd;
+const verts=(s,t)=>s.alt?s.v.map((p,i)=>p.map((c,k)=>c+(s.alt[i][k]-c)*t)):s.v;
+function fit(c){const r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*r)||c.height!==Math.round(h*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}
+ const x=c.getContext("2d");x.setTransform(r,0,0,r,0,0);x.clearRect(0,0,w,h);x.lineCap="round";return[x,w,h]}
+function wire(x,v,e,p,color,lw=1.4,a=1){x.strokeStyle=color;x.lineWidth=lw;x.globalAlpha=a;x.beginPath();const q=v.map(p);for(const[i,j]of e){x.moveTo(q[i][0],q[i][1]);x.lineTo(q[j][0],q[j][1])}x.stroke();x.globalAlpha=1}
+// same turn and look-down as the game's menu pictures, with a little perspective
+const orbit=(cx,cy,k,a,t,ox=0)=>{const ca=Math.cos(a),sa=Math.sin(a),ct=Math.cos(t),st=Math.sin(t);
+ return([X,Y,Z])=>{X+=ox;const x=X*ca+Z*sa,z=Z*ca-X*sa,d=z*ct-Y*st,f=k/(1+d/260);return[cx+x*f,cy-(Y*ct+z*st)*f]}};
+const rad=v=>Math.max(...v.map(p=>Math.hypot(...p)));
+function text(x,t,px,py,al="center",c="#8fbd9b"){x.fillStyle=c;x.font="14px Saira,sans-serif";x.textAlign=al;x.fillText(t,px,py)}
+function floor(x,cx,cy,k,a,t,R){const p=orbit(cx,cy,k,a,t),n=4;x.strokeStyle="#123a1e";x.lineWidth=1;x.beginPath();for(let i=-n;i<=n;i++){const u=i/n*R;for(const[A,B]of[[[u,-26,-R],[u,-26,R]],[[-R,-26,u],[R,-26,u]]]){x.moveTo(...p(A));x.lineTo(...p(B))}}x.stroke()}
+function big(){const[x,w,h]=fit($("big")),v=verts(cur,sweep);
+ if(mode==="turn"){const k=Math.min(w/2.5,h/1.75)/Math.max(30,rad(v));floor(x,w/2,h/2,k,ang,tilt,70);wire(x,v,cur.e,orbit(w/2,h/2,k,ang,tilt),col,1.8)}
+ else if(mode==="dart"){const s=52,k=Math.min(w/215,h/120);floor(x,w/2,h/2,k,ang,tilt,95);
+  const l=orbit(w/2,h/2,k,ang,tilt,cur===dart?0:-s),r=orbit(w/2,h/2,k,ang,tilt,s);wire(x,v,cur.e,l,col,1.8);
+  if(cur!==dart){wire(x,dart.v,dart.e,r,"#e6e6e6",1.2,.75);const q=r([0,-32,0]);text(x,"Dart",q[0],q[1]+12)}}
+ else if(mode==="plan"){const B=[0,1,2].map(i=>[Math.min(...v.map(p=>p[i])),Math.max(...v.map(p=>p[i]))]),W=B[0][1]-B[0][0],H=B[1][1]-B[1][0],L=B[2][1]-B[2][0],g=26;
+  const k=Math.min((w-2*g-50)/(W+L),(h-2*g-70)/(L+H)),x1=(w-(W+L)*k-50)/2+W*k/2,x2=x1+W*k/2+50+L*k/2,top=(h-(L+H)*k-58)/2+8,mz=(B[2][0]+B[2][1])/2,my=(B[1][0]+B[1][1])/2,y1=top+L*k/2,y2=top+L*k+44+H*k/2;
+  wire(x,v,cur.e,p=>[x1+p[0]*k,y1-(p[2]-mz)*k],col);wire(x,v,cur.e,p=>[x1+p[0]*k,y2-(p[1]-my)*k],col);wire(x,v,cur.e,p=>[x2+(p[2]-mz)*k,y2-(p[1]-my)*k],col);
+  text(x,"Top",x1,top+L*k+20);text(x,"Front",x1,y2+H*k/2+20);text(x,"Side",x2,y2+H*k/2+20);text(x,Math.round(W)+" wide, "+Math.round(L)+" long",x2,y1)}
+ else{const f=w/2/Math.tan(37.5*Math.PI/180),R=300,cx=w/2,cy=h/2;x.strokeStyle="#1f5a30";x.lineWidth=1;x.beginPath();x.moveTo(0,cy);x.lineTo(w,cy);x.stroke();
+  const ca=Math.cos(ang),sa=Math.sin(ang),b=.45,cb=Math.cos(b),sb=Math.sin(b);
+  wire(x,v,cur.e,p=>{const X0=p[0]*cb-p[1]*sb,Y=p[0]*sb+p[1]*cb,X=X0*ca+p[2]*sa,Z=p[2]*ca-X0*sa;return[cx+X*f/(R+Z),cy-Y*f/(R+Z)]},col==="#50ff78"?"#ff5050":col,1.4);
+  const r=cur.sp[5]*f/R;x.setLineDash([4,5]);x.strokeStyle="#ffdc46";x.beginPath();x.arc(cx,cy,r,0,7);x.stroke();x.setLineDash([]);
+  x.strokeStyle="#50ff78";x.lineWidth=2;x.beginPath();for(const[a,c]of[[1,0],[-1,0],[0,1],[0,-1]]){x.moveTo(cx+a*(r+14),cy+c*(r+14));x.lineTo(cx+a*(r+26),cy+c*(r+26))}x.stroke()}}
+const notes={turn:()=>"Drag to turn it."+(cur.alt?" Move the throttle to swing the wings.":""),plan:()=>"Top, front and side, to one scale.",dart:()=>cur===dart?"This is the Dart. Pick another ship to compare.":"Both to the same scale.",sight:()=>"300 units away at the game's field of view. A shot inside the yellow circle hits (radius "+cur.sp[5]+")."};
+function info(){$("note").textContent=notes[mode]();const v=speed(cur,thr);$("spd").textContent=`Speed ${Math.round(v)}, turn radius ${Math.round(v/yaw(cur,thr))}`}
+function panel(){const s=cur,p=s.sp,n=x=>+x.toFixed(1);$("name").innerHTML=word(s.id,"#50ff78");$("name").setAttribute("aria-label",s.id);$("role").textContent=s.role;$("fly").textContent=s.fly;
+ $("stats").innerHTML=[["Top speed",x=>x.sp[1],500,x=>x],["Turn rate",x=>x.sp[2],2,x=>Math.round(yaw(x,0)*57.3)+(x.sp[8]?" to "+Math.round(yaw(x,1)*57.3):"")+"°/s"],["Shields",x=>x.sp[4],220,x=>x],["Gun damage",dps,170,x=>Math.round(x)+"/s"]].map(([l,f,m,t])=>`<div class="stat"><span>${l}</span><div class="tr"><i style="width:${f(s)/m*100}%"></i><u style="left:${f(dart)/m*100}%"></u></div><b>${t===undefined?"":l==="Turn rate"?t(s):t(f(s))}</b></div>`).join("");
+ const vs=s===dart?"":`<dt>Gun duel</dt><dd>If every shot hits, it destroys a Dart in ${n(kill(p[6],p[7],100))} s. A Dart needs ${n(kill(12,.12,p[4]))} s.</dd>`;
+ $("dl").innerHTML=`<dt>Strong</dt><dd style="color:var(--g)">${s.pro}</dd><dt>Weak</dt><dd style="color:var(--r)">${s.con}</dd><dt>Carries</dt><dd>${s.rack}</dd>${s===dart?"":`<dt>New rule</dt><dd>${s.rule}</dd>`}<dt>Best at</dt><dd>${s.best}</dd>${vs}`}
+const G=["In the game now","Ideas: new numbers only","Ideas: one new rule each"];
+$("cards").innerHTML=[0,1,2].map(g=>`<h3>${G[g]}</h3><div class="grid"${g?"":' style="grid-template-columns:repeat(2,minmax(0,1fr))"'}>${S.filter(s=>s.g===g).map(s=>`<button data-id="${s.id}" aria-label="${s.id}, ${s.role}"><canvas></canvas>${word(s.id,"#50ff78")}<span>${s.role}</span><span class="s">${s.pro}</span><span class="w">${s.con}</span></button>`).join("")}</div>`).join("");
+$("title").innerHTML=word("Ship hangar","#50ff78");
+$("modes").innerHTML=MODES.map(m=>`<button data-m="${m[0]}">${m[1]}</button>`).join("");
+$("cols").innerHTML=PAL.map(c=>`<button data-c="${c[1]}" aria-label="${c[0]}" title="${c[0]}" style="color:${c[1]}"><i></i></button>`).join("");
+const cards=[...document.querySelectorAll("#cards button")];
+function sync(){cards.forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===cur.id));document.querySelectorAll("[data-m]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===mode));document.querySelectorAll("[data-c]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===col));info();paint()}
+function pick(id){cur=by[id]||by.anvil;panel();sync()}
+let spin=.6;
+function small(){for(const b of cards){const c=b.firstChild,r=b.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)continue;const s=by[b.dataset.id],[x,w,h]=fit(c),v=verts(s,s.alt?.5-.5*Math.cos(spin*1.5):0);wire(x,v,s.e,orbit(w/2,h/2,Math.min(w/92,h/72),spin,.49),"#50ff78",1.2)}}
+function paint(){big();small()}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+ if(d.id){history.replaceState(null,"","#"+d.id);pick(d.id);$("bay").scrollIntoView({behavior:still?"auto":"smooth"})}else if(d.m){mode=d.m;sync()}else if(d.c){col=d.c;sync()}});
+$("thr").addEventListener("input",e=>{thr=e.target.value/100;info();if(still){sweep=thr;paint()}});
+$("big").addEventListener("pointerdown",e=>{drag=[e.clientX,e.clientY];e.target.setPointerCapture(e.pointerId)});
+$("big").addEventListener("pointermove",e=>{if(!drag)return;ang-=(e.clientX-drag[0])*.01;tilt=Math.max(-1.4,Math.min(1.4,tilt+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY];paint()});
+for(const t of["pointerup","pointercancel"])$("big").addEventListener(t,()=>drag=null);
+addEventListener("hashchange",()=>pick(location.hash.slice(1)));addEventListener("resize",paint);addEventListener("scroll",()=>{if(still)small()},{passive:true});
+pick(location.hash.slice(1)||"anvil");
+if(!still){let last=0;const tick=t=>{const dt=Math.min(.05,(t-last)/1000);last=t;spin+=dt*.5;if(!drag&&mode!=="plan")ang+=dt*.35;sweep+=(thr-sweep)*Math.min(1,dt*5);paint();requestAnimationFrame(tick)};requestAnimationFrame(tick)}
+}
+</script></body></html>

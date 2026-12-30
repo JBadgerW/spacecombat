@@ -26,7 +26,7 @@ from . import config, scenarios
 from .audio.director import AudioDirector
 from .audio.synth import Sounds
 from .input.manager import InputManager
-from .match import DART as FLY, GUN, MatchSetup, bot_inputs, build_match
+from .match import DART as FLY, GUN, STATIONS, MatchSetup, bot_inputs, build_match
 from .input.controls import ControlState
 from .math3d import lerp_rotation, look_rotation
 from .render.camera import Camera
@@ -37,8 +37,8 @@ from .render.glow import Glow
 from .render.gunner_hud import GunnerHud
 from .render.grid import ROOF_COLOR, GroundGrid
 from .render.hud import DANGER, HUD_DIM, pull_up
-from .render.models import (CAPITAL, DART, MISSILE_MODEL, PALETTE, POWERUP_COLORS, POWERUP_MODELS,
-                            draw_gun)
+from .render.models import (CAPITAL, CRAFT_MODELS, PALETTE, POWERUP_COLORS, POWERUP_MODELS,
+                            draw_gun, missile_model)
 from .render.structures import StructureSet
 from .render.starfield import SkyStars
 from .render.visor import make_hud
@@ -304,13 +304,13 @@ class Game:
         if self.state == PLAYING:
             self.input.mouse.capture(True)
 
-    def change_station(self, gunner: bool, gun_id: int = 0) -> None:
+    def change_station(self, gunner: bool, gun_id: int = 0, craft: str = FLY) -> None:
         """Leave our ship or gun (it blows up) for another. PLAY AGAIN starts there too."""
         if self.net_mode == "client":
-            self.net.change_station(gunner, gun_id)
+            self.net.change_station(gunner, gun_id, craft)
             return
-        self.world.request_station(self.player.id, gunner, gun_id)
-        self.setup.station = GUN if gunner else FLY
+        self.world.request_station(self.player.id, gunner, gun_id, craft)
+        self.setup.station = GUN if gunner else craft
         self.setup.turret = gunnery.turret_number(self.world, self.world.ships.get(gun_id)) or self.setup.turret
 
     def quit(self) -> None:
@@ -496,7 +496,7 @@ class Game:
             if ship.is_gun or ship.is_turret:
                 draw_gun(self.wire, surf, pos, R, color)
             else:
-                self.wire.draw_model(surf, CAPITAL if ship.is_capital else DART, pos, R, color)
+                self.wire.draw_model(surf, CAPITAL if ship.is_capital else CRAFT_MODELS[ship.craft], pos, R, color)
         self.draw_powerups(surf)
         self.draw_lasers(surf, alpha)
         self.draw_missiles(surf, alpha)
@@ -617,7 +617,7 @@ class Game:
             pos = arena.wrap(m.pos - m.velocity * DT * (1.0 - alpha))
             owner = self.world.ships.get(m.owner)
             color = PALETTE[owner.color] if owner else (255, 255, 255)
-            self.wire.draw_model(surf, MISSILE_MODEL, pos, look_rotation(m.dir), color)
+            self.wire.draw_model(surf, missile_model(m.craft), pos, look_rotation(m.dir), color)
             tail = arena.wrap(pos - m.dir * 7)
             if m.id in trails and self.sim_running():
                 self.effects.trail(tail, trails[m.id])
@@ -679,6 +679,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--difficulty", choices=["drones", "easy", "normal", "ace"])
     ap.add_argument("--gunner", type=int, choices=[1, 2, 3], metavar="TURRET", nargs="?", const=1,
                     help="start in a gun turret (1 = nearest the bow; any ground gun if there's no carrier)")
+    ap.add_argument("--fly", choices=[s for s in STATIONS if s != GUN], help="which ship to fly")
     ap.add_argument("--teams", action="store_true", help="same as --scenario team")
     ap.add_argument("--host", action="store_true", help="host a LAN game with your last settings")
     ap.add_argument("--join", metavar="ADDRESS", help="join a LAN game, e.g. 192.168.1.20 or host:port")
@@ -693,16 +694,21 @@ def main(argv: list[str] | None = None) -> None:
     if args.fullscreen:
         cfg["video"]["fullscreen"] = True
     start = None
-    if args.quick or args.host or args.scenario or args.bots or args.difficulty or args.teams or args.gunner:
+    if args.quick or args.host or args.scenario or args.bots or args.difficulty or args.teams or args.gunner or (
+            args.fly and not args.join):
         start = scenarios.load_setup(cfg, args.scenario or ("team" if args.teams else None))
         if args.bots:
             setattr(start, "enemies" if start.is_coop else "bots", args.bots)
         if args.difficulty:
             start.difficulty = args.difficulty
+        if args.fly:
+            start.station = args.fly
         if args.gunner:
             start.station, start.turret = GUN, args.gunner
     if args.name:
         cfg["player_name"] = args.name.upper()[:12]
+    if args.fly:
+        cfg["net"]["station"] = args.fly
     if args.gunner:
         cfg["net"]["station"], cfg["net"]["turret"] = GUN, args.gunner
     if args.port:

@@ -16,7 +16,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 
-from .match import MatchSetup
+from .match import STATIONS, MatchSetup
 from .sim.rules import FFA, TEAMS
 
 SOLO, VERSUS, COOP = "solo", "versus", "coop"
@@ -46,7 +46,7 @@ class Scenario:
         s = MatchSetup(scenario=self.id, mode=FFA if self.sides == SOLO else TEAMS,
                        coop=self.sides == COOP, capitals=self.capitals, **self.defaults)
         for k, v in (saved or {}).items():
-            if k in self.options and type(v) is type(getattr(s, k)):
+            if k in self.options and type(v) is type(getattr(s, k)) and (k != "station" or v in STATIONS):
                 setattr(s, k, v)
         return s
 

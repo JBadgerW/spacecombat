@@ -289,7 +289,7 @@ class Hud:
             if is_target:
                 self.text(surf, f"{ship.name} {dist:4.0f}", (int(x) + size + 6, int(y) - size), col)
                 self._lock_marker(surf, int(x), int(y), size, player.lock_progress)
-                lead = lead_point(rel, ship.velocity, world.tuning.laser.speed + player.speed)
+                lead = lead_point(rel, ship.velocity, world.kit(player).laser.speed + player.speed)
                 lc = camera.to_camera((lead + cam_off)[None, :])[0]
                 if lc[2] > camera.near:
                     lx, ly = camera.project(lc[None, :])[0]
@@ -367,8 +367,10 @@ class Hud:
 
         put("MSL", x, rows[3], HUD_DIM)
         mx = x + font.render("MSL").get_width() + 6
-        carried = max(1, world.tuning.missile.carried)
-        pitch = min(16, max(3, (box.right - mx) // carried))
+        carried = world.kit(player).missile.carried
+        if not carried:
+            put("NONE", mx, rows[3], HUD_FAINT)
+        pitch = min(16, max(3, (box.right - mx) // max(1, carried)))
         for i in range(carried):
             pip = (mx + i * pitch, rows[3], max(2, pitch - 4), lh)
             if i < player.missiles:
@@ -394,7 +396,7 @@ class Hud:
         col = HUD_GREEN if heat < 0.5 else WARN if heat < 0.8 else DANGER
         if player.overheated:                    # locked: count down the seconds left
             col = DANGER
-            value = f"{math.ceil(heat * player.cool_time(world.tuning.laser))}S"
+            value = f"{math.ceil(heat * player.cool_time(world.kit(player).laser))}S"
             if (self.clock % 0.5) < 0.3:
                 self.text(surf, "GUNS OVERHEATED", (cx, cy + 118), DANGER, center=True)
         self._bar(surf, cx + off + 70, cy, -1, int(h * 0.24), heat, col, "HEAT", value)

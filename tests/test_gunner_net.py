@@ -266,7 +266,7 @@ def test_the_briefing_offers_a_gun_and_remembers_it(game):
     game.menus.push(menu)
     assert "TURRET" not in [i.label for i in menu.items]
     row(menu, "YOU FLY")
-    menu.act("right")
+    menu.act("left")                                    # (the gun is the last choice)
     assert menu.current().value() == "GUN TURRET"
     row(menu, "TURRET")
     menu.act("right")
@@ -284,7 +284,7 @@ def test_the_briefing_offers_a_gun_and_remembers_it(game):
     menu = BriefingMenu(game, scenarios.get("dogfight"))
     game.menus.push(menu)
     row(menu, "YOU FLY")
-    menu.act("right")
+    menu.act("left")                                    # (the gun is the last choice)
     assert "TURRET" not in [i.label for i in menu.items]
 
 
@@ -293,7 +293,7 @@ def test_the_join_screen_remembers_what_you_fly(game):
     menu = JoinMenu(game)
     game.menus.push(menu)
     menu.selected = [i.label for i in menu.items].index("YOU FLY")
-    menu.act("right")
+    menu.act("left")
     menu.selected += 1
     menu.act("left")
     game.render(0.0)
