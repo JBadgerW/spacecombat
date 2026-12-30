@@ -7,6 +7,7 @@ from spacecombat import config
 from spacecombat.match import CROWD, MAX_SHIPS, bot_inputs, build_match, team_counts
 from spacecombat.render import art
 from spacecombat.scenarios import BY_ID, COOP, SCENARIOS, load_setup, merged_tuning, remember
+from spacecombat.sim.tuning import Tuning
 from spacecombat.sim.rules import MatchRules
 from spacecombat.sim.world import DT
 from test_net import Rig, run
@@ -62,8 +63,22 @@ def test_the_players_tuning_goes_on_top_of_the_scenarios(monkeypatch):
     monkeypatch.setitem(STRIKE.tuning, "ceiling", 500.0)
     monkeypatch.setitem(STRIKE.tuning, "guns", {"count": 3, "damage": 1.0})
     t = merged_tuning("strike", {"guns": {"count": 9}})
-    assert t == {"ceiling": 500.0, "guns": {"count": 9, "damage": 1.0}}
+    assert t == {**STRIKE.tuning, "guns": {"count": 9, "damage": 1.0}} and t["ceiling"] == 500.0
     assert STRIKE.tuning["guns"]["count"] == 3 and merged_tuning("", None) == {}
+
+
+@pytest.mark.parametrize("scenario, structures, guns", [
+    ("carriers", 118, 22), ("strike", 118, 22), ("cavern_carriers", 157, 27)])
+def test_carrier_scenarios_have_a_wider_base_and_the_same_sight(scenario, structures, guns):
+    t = Tuning.from_overrides(merged_tuning(scenario, None))
+    w, _, _ = build_match(BY_ID[scenario].setup({"powerups": True}), "ME", t, seed=3)
+    red, blue = w.capital_of(1), w.capital_of(2)
+    assert abs(w.arena.delta(red.pos, blue.pos)[0]) == 3000
+    assert w.view_range == pytest.approx(Tuning().view_range)
+    assert structures - 5 <= len(w.terrain) <= structures       # (a few may not find room)
+    assert len(w.powerups) == 18
+    assert sum(s.is_gun for s in w.ships.values()) == guns
+    assert t.terrain.tower_half == Tuning().terrain.tower_half       # more of them, not bigger
 
 
 def rig(**options):

@@ -61,6 +61,14 @@ CAVERN = {"roof": True, "ceiling": 700.0,
                       "bunkers": 26, "bunker_height": (30.0, 110.0)},
           "guns": {"count": 12}}
 
+# The carrier scenarios are half as wide again (6000, not 4000), so the carriers
+# start farther apart. You see as far as ever (1800), and there are 2.25 times as
+# many structures, guns and power-ups, to keep the ground as busy.
+WIDE = {"arena_size": 6000.0, "view_range_fraction": 0.3,
+        "terrain": {"towers": 68, "bunkers": 50}, "guns": {"count": 22}, "powerup": {"count": 18}}
+WIDE_CAVERN = {**CAVERN, **WIDE, "terrain": {**CAVERN["terrain"], "towers": 99, "bunkers": 58},
+               "guns": {"count": 27}, "capital": {"blue_hangs": True}}
+
 SCENARIOS = [
     Scenario("dogfight", "DOGFIGHT", "EVERY PILOT FOR THEMSELVES: SHOOT DOWN THE MOST SHIPS", SOLO,
              (*STATION, "bots", "difficulty", *LIMITS, "powerups"), art="dogfight"),
@@ -68,16 +76,16 @@ SCENARIOS = [
              ("player_team", *STATION, "bots", "difficulty", *LIMITS, "powerups"), art="team"),
     Scenario("carriers", "CARRIER BATTLE", "RED AGAINST BLUE: DESTROY THE ENEMY CARRIER, DEFEND YOUR OWN", VERSUS,
              ("player_team", *STATION, "bots", "difficulty", *LIMITS, "powerups"), art="carriers",
-             capitals=True, defaults={"score_limit": 0, "bots": 5}),
+             capitals=True, defaults={"score_limit": 0, "bots": 5}, tuning=WIDE),
     Scenario("strike", "CARRIER STRIKE", "ALL PILOTS TOGETHER: SINK THE ENEMY CARRIER BEFORE THEY SINK YOURS", COOP,
              (*STATION, "wingmen", "enemies", "difficulty", *LIMITS, "powerups"), art="strike",
-             capitals=True, defaults={"score_limit": 0}),
+             capitals=True, defaults={"score_limit": 0}, tuning=WIDE),
     Scenario("cavern", "CAVERN DOGFIGHT", "EVERY PILOT FOR THEMSELVES, BETWEEN THE FLOOR AND A SOLID ROOF", SOLO,
              (*STATION, "bots", "difficulty", *LIMITS, "powerups"), art="cavern", tuning=CAVERN),
     Scenario("cavern_carriers", "CAVERN CARRIERS", "RED'S CARRIER IS ON THE FLOOR, BLUE'S HANGS FROM THE ROOF: DESTROY THE ENEMY'S",
              VERSUS, ("player_team", *STATION, "bots", "difficulty", *LIMITS, "powerups"), art="cavern_carriers",
              capitals=True, defaults={"score_limit": 0, "bots": 5},
-             tuning={**CAVERN, "capital": {"blue_hangs": True}}),
+             tuning=WIDE_CAVERN),
 ]
 BY_ID = {s.id: s for s in SCENARIOS}
 

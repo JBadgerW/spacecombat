@@ -86,12 +86,12 @@ stick's throttle lever is ignored until you first move it.
 - **Altitude:** from the ground up to a ceiling at 650. Over the top 220 you
   can climb less and less steeply, and at the ceiling you level off.
 - **Structures:** about 50 indestructible towers (up to 330 tall) and low
-  bunkers. Lasers and missiles stop on them and on the ground, and they block
+  bunkers (more in the [carrier scenarios](#carriers) and the cavern). Lasers and missiles stop on them and on the ground, and they block
   missile locks and the guns' line of sight. Use them for cover.
 - **Crashing:** touching the ground or a structure bounces you off it and
   costs 15 shields for a scrape, up to 60 head on. **PULL UP** (or **DIVE**) flashes, with
   a warning beep, when you'll hit something within about 1.4 seconds.
-- **Ground guns:** 10 orange turrets, some on bunker roofs and some on the
+- **Ground guns:** 10 orange turrets (more in the same scenarios), some on bunker roofs and some on the
   open ground. Each shoots at any pilot it can see within 1,100 (6 damage a
   hit, about one shot every 1.7 seconds, not very accurately). Four laser hits
   or one missile destroys a gun, and **it counts as a kill**. It's rebuilt 30
@@ -221,7 +221,12 @@ prefer pilots.
 In Carrier Battle and Carrier Strike each team gets a carrier: a 520-unit wireframe warship skimming the surface,
 starting half the base away from the other one.
 
-- The carriers cruise slowly (30 units/s, a lap of the base in about 133 seconds)
+In all three carrier scenarios the base is half as wide again: 6,000 units, so
+the carriers start 3,000 apart. You can see as far as anywhere else (1,800), and
+there are more structures, ground guns (22, or 27 in the cavern) and power-ups
+(18) to match the extra ground.
+
+- The carriers cruise slowly (30 units/s, a lap of the base in about 200 seconds)
   in a straight line, Red north and Blue south, so they're never closer
   together than at the start. Nothing is built in their lanes.
 - **Destroy the enemy carrier to win**, whatever the score. The score limit
@@ -297,7 +302,7 @@ is how many times faster it fires than a gun that runs itself.
 ## Power-ups (match option)
 
 Turn on **Power-ups** in the briefing (any scenario). Eight spinning wireframe
-pickups float over the base; fly through one to take it:
+pickups (18 in the carrier scenarios) float over the base; fly through one to take it:
 
 - **Cyan diamond, shields:** recharged to full at once.
 - **Yellow cube, rapid fire:** very rapid fire for 10 seconds (the countdown
@@ -328,7 +333,7 @@ them when they need one, or when one is close and no fight is.
 
 One set of rules for everyone (you, the bots, and every machine in a LAN
 game: the host's rules are sent to everyone who joins). The base is 4,000
-units across both ways, the ceiling is at 650 and you can see 1,800 units.
+units across both ways (6,000 in the carrier scenarios), the ceiling is at 650 and you can see 1,800 units.
 Ships fly at 85-380 and turn at up to 1.2 radians a second. Every number
 lives in `spacecombat/sim/tuning.py` (the structures and guns are under
 `terrain` and `guns`), and you can override any of them in `settings.json`:
