@@ -397,3 +397,7 @@ low-level combat over an enemy base: arcade flight with a ceiling, terrain
 and crashing, ground guns and a top-down radar. The asteroid and
 3D reference-grid options were retired; capital ships became team
 bases.
+
+## License
+
+[MIT](LICENSE)
