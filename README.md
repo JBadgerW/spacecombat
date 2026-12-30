@@ -257,9 +257,9 @@ carriers. Someone joining a LAN game chooses on the Join screen.
   forward lowers it, and fire, missile and next target work as usual. There's no
   throttle. A gun turns all the way round and from just below level to nearly
   straight up (guns hanging from a roof point down instead).
-- **The gun is as good as when it runs itself:** same damage, range, rate of
-  fire, missiles and strength. But your shots go exactly where you aim, helped
-  by your aim assist, without the computer's random scatter.
+- **The gun is better than when it runs itself:** same damage, range, missiles
+  and strength, but it fires three times as fast, and your shots go exactly where
+  you aim, helped by your aim assist, without the computer's random scatter.
 - **Missiles:** carrier turrets only. Keep a pilot 350 to 1,400 units away near
   your sights for 2 seconds to lock. Only one chases a target at a time.
 - **HUD:** bearing along the top, elevation at the side with the gun's stops, a
@@ -280,7 +280,8 @@ carriers. Someone joining a LAN game chooses on the Join screen.
 
 How fast a manned gun swings is under `gunner` in the tuning (see
 [the pace of the game](#the-pace-of-the-game)): `traverse` and `elevate` in degrees a
-second, `spin_up` and `spin_down` for how quickly it starts and stops.
+second, `spin_up` and `spin_down` for how quickly it starts and stops. `fire_rate`
+is how many times faster it fires than a gun that runs itself.
 
 ## Starting out and drops
 

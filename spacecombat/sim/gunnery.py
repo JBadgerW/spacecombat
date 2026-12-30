@@ -5,9 +5,9 @@ record holds the name, the score, the aim and the target, and copies the gun's
 condition so that the HUD, sounds and network find it in the usual place. The
 gun keeps its own damage, missiles and reload time, whoever is in it.
 
-A manned gun has the range, damage, rate of fire and missiles it has on its own.
-Only the aiming is the pilot's: it goes where they point it, without the random
-scatter.
+A manned gun has the range, damage and missiles it has on its own, but fires
+faster (`fire_rate`). The aiming is the pilot's: it goes where they point it,
+without the random scatter.
 """
 from __future__ import annotations
 
@@ -27,16 +27,17 @@ EYE = 6.0                               # the gunner looks out this far above th
 
 @dataclass(frozen=True)
 class GunnerSpec:
-    """How a gun swings for the pilot in it (`gunner` in the tuning)."""
+    """How a gun swings and fires for the pilot in it (`gunner` in the tuning)."""
     traverse: float = 200.0             # degrees / second round, at full stick ...
     elevate: float = 130.0              # ... and up and down
     spin_up: float = 7.0                # how quickly it gets up to speed ...
     spin_down: float = 25.0             # ... and stops (1/s)
+    fire_rate: float = 3.0              # times as fast as the gun fires on its own
 
 
 @dataclass(frozen=True)
 class GunStats:
-    """What a gun can do, whichever kind it is."""
+    """What a gun can do with a pilot in it, whichever kind it is."""
     range: float
     cooldown: float
     damage: float
@@ -52,13 +53,14 @@ class GunStats:
 
 
 def stats(tuning, gun) -> GunStats:
+    rate = tuning.gunner.fire_rate
     if gun.is_turret:
         c = tuning.capital
-        return GunStats(c.turret_range, c.turret_cooldown, c.turret_damage, c.turret_bolt_speed, c.turret_rebuild,
-                        math.asin(0.15), c.turret_missiles, c.turret_missile_min, c.turret_missile_range,
-                        c.turret_lock_time, c.turret_missile_cooldown, c.turret_reload)
+        return GunStats(c.turret_range, c.turret_cooldown / rate, c.turret_damage, c.turret_bolt_speed,
+                        c.turret_rebuild, math.asin(0.15), c.turret_missiles, c.turret_missile_min,
+                        c.turret_missile_range, c.turret_lock_time, c.turret_missile_cooldown, c.turret_reload)
     g = tuning.guns
-    return GunStats(g.range, g.cooldown, g.damage, g.bolt_speed, g.rebuild, math.asin(0.1))
+    return GunStats(g.range, g.cooldown / rate, g.damage, g.bolt_speed, g.rebuild, math.asin(0.1))
 
 
 def limits(tuning, gun) -> tuple[float, float]:
@@ -118,7 +120,7 @@ def man(world, pilot, gun) -> None:
     gun.manned_by = pilot.id
     gun.target_id, gun.lock_progress = 0, 0.0
     gun.missile_cooldown = max(0.0, gun.missile_cooldown)
-    gun.fire_cooldown = max(0.0, gun.fire_cooldown)
+    gun.fire_cooldown = min(max(0.0, gun.fire_cooldown), stats(world.tuning, gun).cooldown)
     pilot.alive = True
     pilot.carrier = gun.carrier
     pilot.respawn_timer = pilot.invulnerable = pilot.rapid = 0.0

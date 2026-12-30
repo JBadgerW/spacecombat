@@ -117,7 +117,7 @@ def test_it_gets_to_speed_quickly_and_the_tuning_can_change_that():
 
 # ---- shooting ------------------------------------------------------------------
 @pytest.mark.parametrize("make, rate", [(carrier_match, "turret"), (base_match, "gun")])
-def test_a_manned_gun_keeps_its_rate_damage_and_reach(make, rate):
+def test_a_manned_gun_fires_faster_with_the_same_damage_and_reach(make, rate):
     w, me = make()
     c, g = w.tuning.capital, w.tuning.guns
     cooldown, damage, reach, speed = ((c.turret_cooldown, c.turret_damage, c.turret_range, c.turret_bolt_speed)
@@ -126,10 +126,10 @@ def test_a_manned_gun_keeps_its_rate_damage_and_reach(make, rate):
     silence_the_rest(w, me)
     hold(foe)
     point_at(w, me, (0, 300, 300))
-    evs = run(w, 2 * cooldown + 0.5, {me.id: ControlState(fire=True)})
+    evs = run(w, 2 * cooldown + 0.3, {me.id: ControlState(fire=True)})
     shots = [e for e in evs if isinstance(e, ev.LaserFired) and e.ship_id == me.id]
     hits = [e for e in evs if isinstance(e, ev.Hit) and e.target_id == foe.id and e.attacker_id == me.id]
-    assert len(shots) == 3 and len(hits) >= 2
+    assert len(shots) == 7 and len(hits) >= 2                  # three times its own rate
     assert {e.damage for e in hits} == {damage}
     assert np.linalg.norm(shots[0].vel) == pytest.approx(speed)
     assert np.allclose(shots[0].vel / speed, me.forward)              # no scatter
