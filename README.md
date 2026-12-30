@@ -8,6 +8,12 @@ the ground or a structure and it costs you shields; hit them often enough and
 you're destroyed. The base wraps around at its edges: fly off one side and
 you come back in over the opposite side.
 
+![Closing on the Blue carrier](docs/images/carrier-attack.png)
+
+| Dogfight | Cavern |
+|---|---|
+| ![An enemy Dart banking across the gunsight](docs/images/dogfight.png) | ![Missile lock on an enemy between the cavern's towers](docs/images/cavern-lock.png) |
+
 ## Download
 
 No Python needed. Grab the file for your system, unpack it and run the game:
@@ -252,6 +258,8 @@ there are more structures, ground guns (22, or 27 in the cavern) and power-ups
   attack. On the radar a carrier is a bar.
 
 ## Playing as a gunner
+
+![Tracking an attacker from a carrier's aft turret](docs/images/gun-turret.png)
 
 Any player can man a gun instead of flying: one of their own carrier's turrets,
 or a ground gun in a scenario without carriers (or when the turrets are taken).
