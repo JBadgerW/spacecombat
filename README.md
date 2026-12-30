@@ -345,6 +345,8 @@ lives in `spacecombat/sim/tuning.py` (the structures and guns are under
 - **Host LAN Game** opens your game as soon as you go on to the scenarios, so
   friends can join and wait while you choose; you see who's there. Going back
   from the scenarios closes it again.
+- While you host, your address and port stay in the top right corner of every
+  screen, so you can call them out to anyone who wants to join.
 - Bots fill the empty seats. A player who joins a full match takes a bot's place
   (in co-op, any wingman's), and a player who leaves is replaced by a bot again.
   Anyone can join mid-match.

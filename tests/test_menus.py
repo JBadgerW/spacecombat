@@ -1,5 +1,6 @@
 import json
 
+import numpy as np
 import pygame
 import pytest
 
@@ -331,3 +332,43 @@ def test_joining_a_team_game_asks_for_a_team(isolated_config):
         g._close_net()
         host.close()
         pygame.quit()
+
+
+def test_a_host_always_sees_the_address_to_call_out(isolated_config, monkeypatch):
+    from spacecombat.net import discovery
+    monkeypatch.setattr(discovery, "local_addresses", lambda: ["192.168.1.20"])
+    cfg = config.load()
+    cfg["net"]["port"] = 0
+    g = Game(cfg, seed=1)
+    try:
+        seen = []
+        text = g.hud.text
+        monkeypatch.setattr(g.hud, "text", lambda surf, s, *a, **k: (seen.append(s), text(surf, s, *a, **k)))
+
+        def shown():
+            seen.clear()
+            g.render(0.5)
+            return "HOST 192.168.1.20" in seen and f"PORT {g.net.port if g.net else 0}" in seen
+        assert not shown()                                  # nothing to join yet
+        g.open_lobby()
+        assert shown()
+        g.start_match(MatchSetup(bots=1, difficulty="drones"))
+        assert shown()
+        g.change_scenario()
+        assert shown()
+        g.close_lobby()
+        assert not shown()
+    finally:
+        g._close_net()
+        pygame.quit()
+
+
+def test_the_dogfight_tiles_darts_fly_nose_first():
+    from spacecombat.render import art
+    from spacecombat.render.models import DART
+    nose, tail = DART.verts[:, 2].argmax(), DART.verts[:, 2].argmin()
+    for verts, _, _ in art.PICTURES["dogfight"]:
+        x, _, z = verts.mean(axis=0)
+        moving = (z, -x)                                    # as draw() turns the picture, angle increasing
+        ahead = verts[nose] - verts[tail]
+        assert ahead[0] * moving[0] + ahead[2] * moving[1] > 0.9 * np.hypot(*moving) * np.hypot(ahead[0], ahead[2])

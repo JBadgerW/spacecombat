@@ -69,7 +69,7 @@ PICTURES = {
              _line((-32, 0, 38), (32, 0, 38), GREEN, dashes=6)],
     # Three pilots chasing each other round in a circle.
     "dogfight": [_put(DART, c, (52 * math.cos(a), 6 * math.sin(3 * a + 1), 52 * math.sin(a)),
-                      heading=-a, bank=0.5)
+                      heading=math.pi - a, bank=-0.5)       # (the way draw() turns them, banked inward)
                  for c, a in ((GREEN, 0.3), (YELLOW, 0.3 + 2 * math.pi / 3), (MAGENTA, 0.3 + 4 * math.pi / 3))],
     "team": [_put(DART, RED, (-48, 0, z), heading=H) for z in (-26, 26)]
             + [_put(DART, BLUE, (48, 0, z), heading=-H) for z in (-26, 26)],

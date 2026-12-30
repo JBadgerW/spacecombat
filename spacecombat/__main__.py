@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import gc
 import math
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -100,6 +101,8 @@ class Game:
         self.bots: list = []
         self.view_id = 0                 # ship the camera rides on
         self.net = None                  # HostSession or ClientSession in LAN games
+        self._addresses: list[str] = []  # this computer's, for draw_host_address ...
+        self._addresses_due = 0.0        # ... and when to look them up again
         self.setup: MatchSetup | None = None
         if start is not None:
             self.start_match(start)
@@ -517,8 +520,22 @@ class Game:
             self.hud.text(surf, "PAUSED", (w // 2, h // 3), big=True, center=True)
         self.present(surf)
 
+    def draw_host_address(self, surf) -> None:
+        """What a host tells friends who want to join: in the top right corner, on
+        every screen for as long as the game is open."""
+        now = time.monotonic()
+        if now >= self._addresses_due:                   # (the network may come and go)
+            from .net.discovery import local_addresses
+            self._addresses = local_addresses()
+            self._addresses_due = now + 5.0
+        lines = [f"HOST {ip}" for ip in self._addresses] or ["NOT ON A NETWORK"]
+        for i, line in enumerate(lines + [f"PORT {self.net.port}"]):
+            self.hud.text(surf, line, (surf.get_width() - 20, 42 + 18 * i), HUD_DIM, right=True)
+
     def present(self, surf) -> None:
         self.menus.draw(surf)
+        if self.net_mode == "host":
+            self.draw_host_address(surf)
         self.glow.apply(surf)
         pygame.display.flip()
 
