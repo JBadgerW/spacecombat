@@ -58,6 +58,7 @@ def _slab(r: float, y: float, color):
 
 ROOF = (120, 110, 190)
 FLOOR = (55, 150, 110)
+WALL = (70, 130, 165)
 H = math.pi / 2
 PICTURES = {
     "ship": [_put(DART, GREEN)],
@@ -81,11 +82,15 @@ PICTURES = {
               + [_line((s * 125, 60, z), (s * 30, -15, z * 0.4), GREEN, dashes=5)
                  for s, z in ((-1, 60), (1, 30))],
     "cavern": [_slab(75, -50, FLOOR), _slab(75, 50, ROOF),
+               *[_line((x, -50, z), (x, 50, z), WALL) for x in (-75, 75) for z in (-75, 75)],
                _block(-45, 40, 11, 70, 50), _block(40, -45, 13, 45, 50),
                _block(45, 35, 11, 72, 50, hangs=True), _block(-35, -40, 14, 50, 50, hangs=True),
                _put(DART, GREEN, (-10, -8, 5), heading=0.9, bank=0.4),
                _put(DART, YELLOW, (30, 12, -8), heading=1.2, scale=0.8)],
     "cavern_carriers": [_slab(230, -130, FLOOR), _slab(230, 130, ROOF),
+                        *[_line((x, -130, z), (x, 130, z), WALL) for x in (-230, 230) for z in (-230, 230)],
+                        *[_path([(x - 35, y, z), (x - 35, y2, z), (x + 35, y2, z), (x + 35, y, z)], c)
+                          for x, y, y2, c in ((-80, -130, -50, RED), (80, 130, 50, BLUE)) for z in (-230, 230)],
                         _put(CAPITAL, RED, (-80, -85, 0), scale=0.8),
                         _put(CAPITAL, BLUE, (80, 85, 0), heading=math.pi, bank=math.pi, scale=0.8)],
 }

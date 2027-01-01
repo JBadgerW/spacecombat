@@ -6,7 +6,7 @@ knock out the base's ground guns. You can't climb out of it: there's a
 ceiling, and at the top your ship always noses over into level flight. Hit
 the ground or a structure and it costs you shields; hit them often enough and
 you're destroyed. The base wraps around at its edges: fly off one side and
-you come back in over the opposite side.
+you come back in over the opposite side (except in the caverns, which have walls).
 
 ![Closing on the Blue carrier](docs/images/carrier-attack.png)
 
@@ -95,7 +95,7 @@ stick's throttle lever is ignored until you first move it.
   bunkers (more in the [carrier scenarios](#carriers) and the cavern). Lasers and missiles stop on them and on the ground, and they block
   missile locks and the guns' line of sight. Use them for cover.
 - **Crashing:** touching the ground or a structure bounces you off it and
-  costs 15 shields for a scrape, up to 60 head on. **PULL UP** (or **DIVE**) flashes, with
+  costs 15 shields for a scrape, up to 60 head on. **PULL UP** (or **DIVE**, or **TURN**) flashes, with
   a warning beep, when you'll hit something within about 1.4 seconds.
 - **Ground guns:** 10 orange turrets (more in the same scenarios), some on bunker roofs and some on the
   open ground. Each shoots at any pilot it can see within 1,100 (6 damage a
@@ -198,6 +198,19 @@ After a match, or from the pause menu, **Change Scenario** goes back to step 2.
 your climb toward it, and hitting it costs shields like hitting the ground.
 About half of the towers, bunkers and guns hang from it, and hanging guns shoot
 downward. The warning says **DIVE** instead of PULL UP when the way out is down.
+
+The sides are solid too (blue grid), so you can't leave by one side and come back
+in by the other. Walls stop lasers and missiles, and hitting one costs shields
+like hitting the ground; the warning is **TURN**. They show on the radar as lines.
+
+**Ports.** In Cavern Carriers each carrier has its own pair of openings, framed in
+its team's colour, in the north and south walls at the ends of its lane. They're
+just big enough for it (150 wide and 140 tall: Red's at the floor, Blue's at the
+roof), and it cruises straight out through one and in through the one opposite. Anyone
+can fly, shoot and see through them, if they're lined up, and there's room for a
+fighter when the carrier isn't in the way. On the radar they're gaps in the walls.
+Bots don't use them. While a carrier is halfway through, both ends can be shot, but
+its range and target marker go by its middle, which may be at the far side.
 
 In **co-op** all the players are red and blue is all bots, up to 8 pilots a
 side. **Wingmen** are bots on your side (they fly at Normal); **Enemies** are the

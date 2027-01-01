@@ -13,7 +13,9 @@ the hull. A destroyed turret is rebuilt after `turret_rebuild` seconds.
 The two carriers start side by side, half the arena apart, and head opposite
 ways (north and south) at the same speed. So they never turn, and are never
 closer than at the start. Each goes round the arena along its own lane, which
-is kept clear of structures, ground guns and power-ups.
+is kept clear of structures, ground guns and power-ups. In an arena with walls
+each lane has a port at either end, just big enough for the carrier: it goes
+out through one and comes in through the other. Anyone else can, too.
 
 For hits, the long hull is a chain of spheres along its axis, so the same
 swept sphere tests that work for fighters work here.
@@ -25,6 +27,7 @@ from functools import cache
 
 import numpy as np
 
+from .arena import Arena, Port
 from .ship import ShipSpec
 
 
@@ -37,6 +40,8 @@ class CapitalSpec:
                                      # (3 a bolt); missiles do full damage (45)
     speed: float = 30.0              # always straight ahead (0 = landed)
     lane_half: float = 170.0         # half the width of the lane kept clear for it
+    port_half: float = 75.0          # the ports in any walls: half the width, 15 to spare each side ...
+    port_height: float = 140.0       # ... and the height from the ground (or roof) it's on, also 15 to spare
     turret_range: float = 1100.0
     turret_cooldown: float = 1.2     # seconds between shots, per turret
     turret_damage: float = 6.0
@@ -82,6 +87,16 @@ def _hull_offsets(length: float, radius: float) -> np.ndarray:
     out = np.linspace(-half, half, n)
     out.flags.writeable = False
     return out
+
+
+def port(team: int, spec: CapitalSpec, arena: Arena, hangs: bool) -> Port:
+    """The openings in an arena's walls for a team's carrier."""
+    low, high = (arena.ceiling - spec.port_height, np.inf) if hangs else (-np.inf, spec.port_height)
+    return Port(lane_x(team, arena), spec.port_half, low, high, team)
+
+
+def lane_x(team: int, arena: Arena) -> float:
+    return (0.25 if team == 1 else 0.75) * arena.size
 
 
 def hull_centers(ship, spec: CapitalSpec, arena) -> np.ndarray:

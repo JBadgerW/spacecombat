@@ -12,8 +12,8 @@ import numpy as np
 from ..input.controls import ControlState
 from ..math3d import attitude, heading_climb
 from .aim import lead_point
-from .arena import Arena
-from .capital import hull_centers
+from .arena import WALL_MARGIN, Arena
+from .capital import hull_centers, lane_x, port
 from .collision import segments_hit_sphere, spheres_overlap
 from .rules import TEAM_COLORS, TEAM_NAMES, MatchRules, check_end, fighters
 from . import gunnery
@@ -80,6 +80,9 @@ class World:
                     craft=known(craft), wanted_craft=known(craft))
         if ship.is_turret:
             ship.carrier = self.capital_of(team)     # (LAN clients add ships this way too)
+        if kind == "capital" and self.arena.walls:   # (on LAN clients too)
+            self.arena.ports = [p for p in self.arena.ports if p.team != team]
+            self.arena.ports.append(port(team, self.tuning.capital, self.arena, self._hangs(team)))
         self._starting_loadout(ship)
         spawn_pos, spawn_R = self._spawn_pose(ship)
         ship.pos = spawn_pos if pos is None else np.asarray(pos, float)
@@ -106,13 +109,15 @@ class World:
         ship.full_rate = ship.armed
         ship.rapid = 0.0
 
+    def _hangs(self, team: int) -> bool:
+        return team == 2 and self.arena.roof and self.tuning.capital.blue_hangs
+
     def add_capital(self, team: int) -> Ship:
         """A team's capital ship and its turrets. Red's and Blue's start half an
         arena apart, side on to each other and facing opposite ways (and Blue's
         may hang from the roof, upside down)."""
         L = self.arena.size
-        x = 0.25 * L if team == 1 else 0.75 * L
-        hangs = team == 2 and self.arena.roof and self.tuning.capital.blue_hangs
+        x, hangs = lane_x(team, self.arena), self._hangs(team)
         R = attitude(0.0 if team == 1 else np.pi, 0.0, np.pi if hangs else 0.0)
         y = self.tuning.capital.hull_radius
         cap = self.add_ship(f"{TEAM_NAMES[team]} CARRIER", team=team, color=TEAM_COLORS[team],
@@ -244,10 +249,18 @@ class World:
                 pos[1] = self.rng.uniform(*spec.spawn_height)
                 if base.up_sign < 0:
                     pos[1] = self.arena.ceiling - pos[1]
+                pos = self.arena.inside(pos, WALL_MARGIN)
                 if self.terrain.clear(self.arena, pos, ship.spec.radius + 60):
                     break
-            return pos, attitude(heading_climb(base.forward)[0], 0.0)      # (always the right way up)
-        return self.spawn_point(ship), attitude(float(self.rng.uniform(-np.pi, np.pi)), 0.0)
+            heading = heading_climb(base.forward)[0]
+            if self.arena.wall_room(pos + base.forward * 700.0) < 0:       # the carrier's near its port:
+                heading += np.pi                                           # don't launch into the wall
+            return pos, attitude(heading, 0.0)       # (always the right way up)
+        pos, heading = self.spawn_point(ship), float(self.rng.uniform(-np.pi, np.pi))
+        if self.arena.walls:                           # not facing a wall: roughly toward the middle
+            half = self.arena.half
+            heading = float(np.arctan2(half - pos[0], half - pos[2])) + heading / 3
+        return pos, attitude(heading, 0.0)
 
     def spawn_point(self, for_ship: Ship | None = None) -> np.ndarray:
         """A random point, chosen to be as far as possible from enemies."""
@@ -302,7 +315,7 @@ class World:
         return ~hit
 
     def _crashes(self, ships: list, events: list) -> None:
-        """Fighters that hit the ground, a roof or a structure bounce off it and take
+        """Fighters that hit the ground, a roof, a wall or a structure bounce off it and take
         damage: a glancing scrape a little, a head-on hit a lot."""
         spec = self.tuning.terrain
         for ship in ships:
@@ -313,6 +326,9 @@ class World:
             elif self.arena.roof and ship.pos[1] > self.arena.ceiling - spec.clearance:
                 k, n = -2, np.array([0.0, -1.0, 0.0])
                 depth = float(ship.pos[1]) - (self.arena.ceiling - spec.clearance)
+            elif (wall := self.arena.wall_push(ship.pos, ship.spec.radius * 0.8)) is not None:
+                k = -2                                 # (a corner with the roof is one crash, not two)
+                n, depth = wall
             else:
                 hit = self.terrain.push_out(self.arena, ship.pos, ship.spec.radius * 0.8)
                 if hit is None:
@@ -400,6 +416,7 @@ class World:
             if self.arena.roof:
                 base[1] = min(base[1], self.arena.ceiling - spec.radius)
             pos = self.arena.wrap(base + ship.R[0] * np.array([1.0, 0.0, 1.0]) * side * 25.0)
+            pos = self.arena.inside(pos, spec.radius)
             if not self.terrain.clear(self.arena, pos, spec.radius / 2):
                 pos = base                           # side by side, unless a structure is in the way
             self.powerups.append(Powerup(self._next_powerup, kind, pos, amount,
@@ -662,6 +679,9 @@ class World:
             if m.age >= spec.arm_time:
                 others, where = self.alive_positions()
                 gap = np.linalg.norm(self.arena.delta(m.pos, where), axis=1)
+                for j, s in enumerate(others):
+                    if self.halfway(s):
+                        gap[j] = self._hull_gap(m.pos, s)
                 reach = float(np.linalg.norm(move)) + spec.fuse + 60.0
                 for j in np.nonzero(gap < reach + self._capital_reach(others))[0]:
                     s = others[j]
@@ -891,12 +911,20 @@ class World:
         events.append(LaserFired(gun.id, muzzle.copy(), aim * spec.bolt_speed))
         gun.fire_cooldown = spec.cooldown * float(self.rng.uniform(0.8, 1.25))
 
+    def halfway(self, ship: Ship) -> bool:
+        """Is it a carrier partway through a port? Then its two ends are in different
+        places, and how far it is to its centre says nothing about its hull."""
+        spec = self.tuning.capital
+        return (ship.is_capital and bool(self.arena.ports)
+                and not spec.length / 2 + 100.0 < ship.pos[2] < self.arena.size - spec.length / 2 - 100.0)
+
+    def _hull_gap(self, pos: np.ndarray, cap: Ship) -> float:
+        """From a point to the nearest of the hull's spheres' centres."""
+        return float(self.arena.distance(pos, self.hit_spheres(cap, 0.0)[0]).min())
+
     def _ram_capital(self, ship: Ship, cap: Ship, events: list) -> None:
         """A fighter flying into a capital ship's hull."""
         spec = self.tuning.capital
-        reach = spec.length / 2 + spec.hull_radius + ship.spec.radius
-        if not spheres_overlap(self.arena, ship.pos, ship.spec.radius, cap.pos, reach - ship.spec.radius):
-            return
         centers, radius = self.hit_spheres(cap, 0.0)
         d = np.linalg.norm(self.arena.delta(ship.pos, centers), axis=1)
         k = int(np.argmin(d))
@@ -925,7 +953,11 @@ class World:
                           for s in alive])
         pos = np.array([s.pos for s in alive])
         gap = np.linalg.norm(self.arena.delta(pos[:, None, :], pos[None, :, :]), axis=2)
-        close = np.triu(gap <= reach[:, None] + reach[None, :], 1)
+        close = gap <= reach[:, None] + reach[None, :]
+        big = np.array([self.halfway(s) for s in alive])
+        if big.any():
+            close |= big[:, None] | big[None, :]
+        close = np.triu(close, 1)
         for i, j in zip(*np.nonzero(close)):
             a, b = alive[i], alive[j]
             if a.is_turret or b.is_turret:

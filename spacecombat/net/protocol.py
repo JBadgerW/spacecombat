@@ -25,7 +25,7 @@ from ..sim.hangar import known
 from ..sim.rules import MatchOver
 
 MAGIC = b"SC"
-VERSION = 12
+VERSION = 13
 GAME_PORT = 47800
 DISCOVERY_PORT = 47801
 MAX_PACKET = 65000

@@ -8,9 +8,10 @@ from spacecombat import config
 from spacecombat.__main__ import FINALE, Game
 from spacecombat.ai.bot import terrain_safety
 from spacecombat.input.controls import ControlState
-from spacecombat.match import build_match
+from spacecombat.match import GUN, build_match
 from spacecombat.math3d import attitude, heading_climb
-from spacecombat.render.hud import pull_up
+from spacecombat.render.hud import pull_up, scope_walls
+from spacecombat.render.visor import make_hud
 from spacecombat.scenarios import get, merged_tuning
 from spacecombat.sim.arena import Arena
 from spacecombat.sim.events import Hit, LaserFired
@@ -180,5 +181,137 @@ def test_the_hanging_carriers_end_is_filmed_from_below(isolated_config):
             g.frame(1 / 60)
         assert g.state == FINALE
         assert 0 < g.finale.view()[0][1] < blue.pos[1]
+    finally:
+        pygame.quit()
+
+
+# ---- walls -----------------------------------------------------------------------
+def test_both_caverns_are_walled():
+    walled = {s for s in ("dogfight", "team", "carriers", "strike", "cavern", "cavern_carriers")
+              if tuning(s).make_arena().walls}
+    assert walled == {"cavern", "cavern_carriers"}
+    assert not match("cavern")[0].arena.ports
+
+
+def test_a_walled_arena_does_not_wrap():
+    a = Arena(4000.0, ceiling=700.0, roof=True, walls=True)
+    here, there = np.array([50.0, 100.0, 50.0]), np.array([3950.0, 100.0, 3950.0])
+    assert np.allclose(a.delta(here, there), [3900.0, 0.0, 3900.0])
+    assert np.allclose(a.delta(here[None], np.array([there]))[0], [3900.0, 0.0, 3900.0])
+    assert np.allclose(a.wrap(np.array([-5.0, 100.0, 4005.0])), [-5.0, 100.0, 4005.0])
+    assert a.crossings(np.array([-5.0, 100.0, 4005.0])).tolist() == [0, 0, 0]
+
+
+@pytest.mark.parametrize("heading, axis, end", [(0.0, 2, 4000.0), (np.pi, 2, 0.0),
+                                                (np.pi / 2, 0, 4000.0), (-np.pi / 2, 0, 0.0)])
+def test_flying_into_a_wall_bounces_you_back_and_hurts(heading, axis, end):
+    w = empty_world()
+    pos = np.array([2000.0, 350.0, 2000.0])
+    pos[axis] = abs(end - 200.0)
+    s = w.add_ship("A", pos=pos, R=attitude(heading, 0.0))
+    s.invulnerable = 0.0
+    assert pull_up(w, s) == "TURN"
+    hits = []
+    for _ in range(120):
+        hits += [e for e in w.step({s.id: ControlState()}, DT) if isinstance(e, Hit)]
+        assert 0.0 <= s.pos[axis] <= 4000.0
+    assert [h.kind for h in hits] == ["crash"] and hits[0].damage == pytest.approx(60.0, abs=1)
+    assert w.arena.wall_room(s.pos) > 50 and pull_up(w, s) == ""
+
+
+def test_a_ship_wedged_in_a_corner_gets_out():
+    w = empty_world()
+    s = w.add_ship("A", pos=np.array([3990.0, 690.0, 3990.0]), R=attitude(np.pi / 4, 0.5))
+    for _ in range(180):
+        w.step({s.id: ControlState()}, DT)
+    assert w.arena.wall_room(s.pos) > 50
+
+
+def test_walls_stop_shots_and_sight():
+    a = Arena(4000.0, ceiling=700.0, roof=True, walls=True)
+    starts = np.array([[3950.0, 300.0, 2000.0], [50.0, 300.0, 2000.0], [2000.0, 300.0, 50.0], [50.0, 300.0, 50.0]])
+    moves = np.array([[100.0, 0.0, 0.0], [-100.0, 0.0, 0.0], [0.0, 0.0, 40.0], [60.0, 0.0, 60.0]])
+    hit, t, k = Terrain().segment_hits(a, starts, moves)
+    assert hit.tolist() == [True, True, False, False] and np.allclose(t[:2], 0.5) and (k == -1).all()
+    w = empty_world()
+    s = w.add_ship("A", pos=np.array([20.0, 350.0, 2000.0]), R=attitude(-np.pi / 2, 0.0))
+    far = w.add_ship("B", pos=np.array([3900.0, 350.0, 2000.0]))       # just over the edge, if it wrapped
+    far.invulnerable = 0.0
+    w.lasers.add(s.pos, np.array([-2600.0, 0.0, 0.0]), s.id, 0)
+    w.step({}, DT)
+    assert len(w.lasers) == 0 and far.shields == 100
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_everything_is_laid_out_clear_of_the_walls(seed):
+    w, _, _ = match("cavern", seed=seed)
+    t = w.terrain
+    assert len(t) >= 66                                  # of 70: they still nearly all fit
+    for axis in (0, 2):
+        assert (t.center[:, axis] - t.half[:, axis] >= 149).all()
+        assert (t.center[:, axis] + t.half[:, axis] <= w.arena.size - 149).all()
+    for s in [*w.ships.values(), *w.powerups]:
+        assert w.arena.wall_room(s.pos) >= 149
+    for s in w.fighters():                               # nobody starts out facing a wall close by
+        assert w.arena.wall_room(s.pos + s.forward * np.array([1.0, 0.0, 1.0]) * 200) > 100
+
+
+@pytest.mark.parametrize("x, z, heading", [(3000.0, 2000.0, np.pi / 2), (3000.0, 2000.0, 1.0),
+                                           (3200.0, 3200.0, np.pi / 4), (3900.0, 3000.0, 0.05),
+                                           (100.0, 800.0, np.pi)])
+@pytest.mark.parametrize("throttle", [0.0, 1.0])
+def test_bots_turn_before_they_reach_a_wall(x, z, heading, throttle):
+    w = empty_world()
+    s = w.add_ship("A", pos=np.array([x, 350.0, z]), R=attitude(heading, 0.0))
+    s.throttle = throttle
+    for _ in range(900):
+        w.step({s.id: terrain_safety(w, s, ControlState())}, DT)
+        assert w.arena.wall_room(s.pos) > 20
+    assert s.deaths == 0
+
+
+def test_the_chase_camera_stays_inside_the_walls():
+    arena = Arena(ceiling=700.0, roof=True, walls=True)
+    pos, _ = pilot_camera(arena, np.array([30.0, 300.0, 2000.0]), attitude(np.pi / 2, 0.0), 175.0, 30.0)
+    assert pos[0] == pytest.approx(8.0)
+
+
+def test_the_radar_shows_the_walls_in_reach():
+    arena = Arena(4000.0, walls=True)
+    assert scope_walls(arena, np.array([2000.0, 300.0, 2000.0]), 0.0, 1800.0) == []
+    (a, b), = scope_walls(arena, np.array([3000.0, 300.0, 2000.0]), np.pi / 2, 1800.0)
+    assert a[1] == pytest.approx(1000) and b[1] == pytest.approx(1000)       # dead ahead
+    assert np.hypot(*a) == pytest.approx(1800) and np.hypot(*b) == pytest.approx(1800)
+    assert len(scope_walls(arena, np.array([100.0, 300.0, 100.0]), 0.0, 1800.0)) == 2
+    assert scope_walls(Arena(4000.0), np.array([100.0, 300.0, 100.0]), 0.0, 1800.0) == []
+
+
+def test_a_lan_guest_gets_the_walls():
+    setup = get("cavern").setup({"bots": 1})
+    r = Rig(setup)
+    try:
+        r.world, r.me, r.bots = match("cavern", bots=1)
+        r.host.attach(r.world, r.bots, setup, r.me.id)
+        c = r.join("guest")
+        run(r, 30)
+        assert c.world.arena.walls and c.world.arena.size == r.world.arena.size
+    finally:
+        r.close()
+
+
+@pytest.mark.parametrize("style", ["visor", "classic"])
+@pytest.mark.parametrize("station", ["dart", GUN])
+def test_every_hud_draws_by_a_wall(style, station):
+    g = Game(config.load(), seed=3, start=get("cavern").setup({"bots": 1, "difficulty": "drones", "station": station}))
+    try:
+        g.hud = make_hud(style, g.hud)
+        assert g.player.gunner == (station == GUN)
+        if station != GUN:
+            g.player.pos, g.player.R = np.array([3800.0, 350.0, 3800.0]), attitude(1.5, 0.0)
+            g.player.snap()
+        for _ in range(3):
+            g.frame(1 / 60)
+        if station != GUN:
+            assert g.wall_grid.draw(g.screen, g.camera) > 0
     finally:
         pygame.quit()

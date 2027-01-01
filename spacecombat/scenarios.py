@@ -55,8 +55,9 @@ class Scenario:
         return {k: getattr(setup, k) for k in self.options}
 
 
-# A closed-in arena: half of the structures and guns hang from a solid roof.
-CAVERN = {"roof": True, "ceiling": 700.0,
+# An arena walled in under a solid roof, which half of the structures and guns hang from.
+# (Carriers go through ports in the walls.)
+CAVERN = {"roof": True, "walls": True, "ceiling": 700.0,
           "terrain": {"hanging": 0.5, "towers": 44, "tower_height": (140.0, 420.0),
                       "bunkers": 26, "bunker_height": (30.0, 110.0)},
           "guns": {"count": 12}}
@@ -80,7 +81,7 @@ SCENARIOS = [
     Scenario("strike", "CARRIER STRIKE", "ALL PILOTS TOGETHER: SINK THE ENEMY CARRIER BEFORE THEY SINK YOURS", COOP,
              (*STATION, "wingmen", "enemies", "difficulty", *LIMITS, "powerups"), art="strike",
              capitals=True, defaults={"score_limit": 0}, tuning=WIDE),
-    Scenario("cavern", "CAVERN DOGFIGHT", "EVERY PILOT FOR THEMSELVES, BETWEEN THE FLOOR AND A SOLID ROOF", SOLO,
+    Scenario("cavern", "CAVERN DOGFIGHT", "EVERY PILOT FOR THEMSELVES, SHUT IN BY SOLID WALLS AND A ROOF", SOLO,
              (*STATION, "bots", "difficulty", *LIMITS, "powerups"), art="cavern", tuning=CAVERN),
     Scenario("cavern_carriers", "CAVERN CARRIERS", "RED'S CARRIER IS ON THE FLOOR, BLUE'S HANGS FROM THE ROOF: DESTROY THE ENEMY'S",
              VERSUS, ("player_team", *STATION, "bots", "difficulty", *LIMITS, "powerups"), art="cavern_carriers",

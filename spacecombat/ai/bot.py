@@ -21,8 +21,8 @@ How a CombatBot flies:
     is chasing it, it runs at full throttle and breaks hard once the missile
     is within its dodge distance (aces break early, which usually works).
   * Over everything else, it watches the terrain (terrain_safety): it won't
-    dive lower than it can pull out of, and it climbs over or turns away from
-    a structure ahead. Ground guns are targets too, but it prefers pilots.
+    dive lower than it can pull out of, it climbs over or turns away from
+    a structure ahead, and it turns away from walls while there's still room. Ground guns are targets too, but it prefers pilots.
 """
 from __future__ import annotations
 
@@ -76,6 +76,9 @@ TAIL_CONE = 0.25          # radians
 STALEMATE_TIME = 4.0      # seconds of close turning fight before extending
 EXTEND_TIME = 2.9         # seconds of running straight out before re-engaging
 FLOOR = 55.0              # bots keep at least this much air under them (and over them, under a roof)
+WALL_GAP = 60.0           # ... and this much between them and a wall
+WALL_LAG = 0.3            # seconds of flying on that they allow for before a turn bites
+HALF_CIRCLE = np.linspace(0.0, math.pi, 9)
 LOOK_AHEAD = 1.1          # seconds: how far ahead they check for structures
 
 
@@ -111,8 +114,37 @@ def _structure_ahead(world, ship, memo: dict | None):
     return out
 
 
+def _wall_turn(arena, ship) -> float:
+    """Which way to turn (-1 left, 1 right) if the ship has to turn now to miss
+    the walls, else 0. That's when flying on a moment longer would leave no
+    half circle, either way, that stays clear of them."""
+    if not arena.walls or not ship.spec.yaw_rate:
+        return 0.0
+    radius = ship.speed / ship.spec.yaw_rate
+    lag = ship.speed * WALL_LAG
+    reach = 2.0 * radius + lag + WALL_GAP
+    if arena.wall_room(ship.pos) > reach:
+        return 0.0
+    ahead = ship.forward * np.array([1.0, 0.0, 1.0])
+    ahead /= max(float(np.linalg.norm(ahead)), 1e-9)
+    to_wall = np.where(ahead > 0, arena.size - ship.pos, ship.pos)
+    if not any(abs(ahead[i]) > 0.02 and to_wall[i] < reach for i in (0, 2)):
+        return 0.0                                     # heading away from them, or along them
+    right = np.array([ahead[2], 0.0, -ahead[0]])
+    start = ship.pos + ahead * lag
+    best, best_room = 0.0, -np.inf
+    for side in (-1.0, 1.0):
+        arc = start + radius * (np.outer(np.sin(HALF_CIRCLE), ahead)
+                                + side * np.outer(1.0 - np.cos(HALF_CIRCLE), right))
+        clear = float(np.minimum(arc, arena.size - arc)[:, [0, 2]].min())
+        clear += 10.0 * side * float(ship.ang_vel[1])    # prefer to go on turning the way it is
+        if clear > best_room:
+            best, best_room = side, clear
+    return best if best_room < WALL_GAP else 0.0
+
+
 def terrain_safety(world, ship, ctl: ControlState, memo: dict | None = None) -> ControlState:
-    """Override the stick when the ground, a roof or a structure is coming up."""
+    """Override the stick when the ground, a roof, a wall or a structure is coming up."""
     spec = ship.spec
     _, climb = heading_climb(ship.forward)
     alt = float(ship.pos[1])
@@ -145,6 +177,7 @@ def terrain_safety(world, ship, ctl: ControlState, memo: dict | None = None) -> 
             yaw = -1.0 if float(rel @ ship.R[0]) > 0 else 1.0
             pitch = min(pitch, 0.0) if terrain.hangs(k) else max(pitch, 0.0)
             throttle = -1.0
+    yaw = _wall_turn(arena, ship) or yaw
     return replace(ctl, pitch=pitch, yaw=max(-1.0, min(1.0, yaw)), roll=0.0, throttle=throttle)
 
 
@@ -280,6 +313,8 @@ class CombatBot:
         others, positions = world.alive_positions()
         offsets = arena.delta(ship.pos, positions)
         near = np.einsum("ij,ij->i", offsets, offsets) < 1000.0 ** 2
+        if arena.ports:
+            near |= np.array([world.halfway(s) for s in others], bool)
         near = np.nonzero(near)[0]
         if len(near):                # a quick look at all of them picks out the ones worth a close one
             vrel = np.array([others[j].velocity for j in near]) - ship.velocity

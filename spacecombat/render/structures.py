@@ -32,7 +32,8 @@ class StructureSet:
     def draw(self, surf: pygame.Surface, cam: Camera, arena, wire: WireRenderer) -> int:
         if not len(self.base):
             return 0
-        rel = arena.delta(cam.pos, self.base)                 # camera -> each structure
+        # Camera -> each structure. (What's seen through a port is drawn separately: see ports.py.)
+        rel = self.base - cam.pos if arena.walls else arena.delta(cam.pos, self.base)
         dist = np.linalg.norm(rel, axis=1)
         c = cam.to_camera(rel)
         r = self.radius

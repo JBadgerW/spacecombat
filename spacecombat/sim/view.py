@@ -41,8 +41,8 @@ def pilot_camera(arena, pos: np.ndarray, R: np.ndarray, back: float = 0.0, up: f
     heading, climb = heading_climb(R[2])
     R = attitude(heading, climb, bank_of(R) * CAMERA_BANK)
     if back or up:
-        pos = arena.wrap(pos - R[2] * back + R[1] * up)
-        pos[1] = max(pos[1], 8.0)                          # never under the ground ...
+        pos = arena.inside(arena.wrap(pos - R[2] * back + R[1] * up), 8.0)     # never through a wall ...
+        pos[1] = max(pos[1], 8.0)                          # ... under the ground ...
         if arena.roof:
             pos[1] = min(pos[1], arena.ceiling - 8.0)      # ... or in the roof
     return pos, R

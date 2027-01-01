@@ -19,7 +19,7 @@ import pygame
 from ..math3d import heading_climb
 from ..sim.aim import lead_point
 from ..sim.rules import TEAMS, standings, team_scores
-from .hud import DANGER, HUD_DIM, HUD_FAINT, HUD_GREEN, WARN, Hud, pull_up, scale
+from .hud import DANGER, HUD_DIM, HUD_FAINT, HUD_GREEN, WALL_ON_SCOPE, WARN, Hud, pull_up, scale, scope_walls
 from .models import PALETTE, POWERUP_COLORS
 from .vecfont import Font
 
@@ -569,6 +569,9 @@ class VisorHud(Hud):
             k = (r - 5 * u) / max(d, rng)
             return float(x0 + right * k), float(y0 - ahead * k), d <= rng
 
+        for a, b in scope_walls(world.arena, ppos, heading, rng):
+            k = (r - 5 * u) / rng
+            pygame.draw.aaline(surf, WALL_ON_SCOPE, (x0 + a[0] * k, y0 - a[1] * k), (x0 + b[0] * k, y0 - b[1] * k))
         for pu in world.powerups:
             x, y, near = spot(pu.pos)
             if near:

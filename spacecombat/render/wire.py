@@ -53,6 +53,34 @@ class WireRenderer:
         self.lines_drawn += len(sa)
         return True
 
+    def draw_carrier(self, surf: pygame.Surface, model: Model, pos: np.ndarray, R: np.ndarray, color) -> None:
+        """Draw a carrier. One that's partway through a port shows at both, cut off
+        at the walls (ports.py draws the rest of it, as seen through the opening)."""
+        L = self.arena.size
+        if not self.arena.ports:
+            self.draw_model(surf, model, pos, R, color)
+            return
+        cam = self.camera
+        for shift in (-L, 0.0, L):
+            at = pos + np.array([0.0, 0.0, shift])
+            if not -model.radius < at[2] < L + model.radius:
+                continue
+            rel = at - cam.pos
+            dist = float(np.linalg.norm(rel))
+            if dist > cam.view_range + model.radius or not cam.sphere_visible(cam.to_camera(rel[None, :])[0], model.radius):
+                continue
+            v = model.verts @ R + at
+            a, b, _ = clip_segments(v[model.edges[:, 0]], v[model.edges[:, 1]], 0.0)          # z >= 0 ...
+            flip = np.array([1.0, 1.0, -1.0])
+            a, b, _ = clip_segments(a * flip, b * flip, -L)                                   # ... and z <= L
+            a, b, _ = clip_segments(cam.to_camera(a * flip - cam.pos), cam.to_camera(b * flip - cam.pos), cam.near)
+            if not len(a):
+                continue
+            col = fade(color, self.brightness_at(dist))
+            for p, q in zip(cam.project(a).tolist(), cam.project(b).tolist()):
+                pygame.draw.aaline(surf, col, p, q)
+            self.lines_drawn += len(a)
+
     def draw_segments(self, surf: pygame.Surface, centers: np.ndarray, halves: np.ndarray,
                       colors, alphas: np.ndarray | None = None) -> None:
         """Draw free line segments (laser bolts, debris).

@@ -93,9 +93,9 @@ class LaserBank:
             if len(centers) == 1:
                 hit, t = segments_hit_sphere(arena, self.pos, moves, centers[0], radius)
             else:
-                # Long hull: only bolts that reach its bounding sphere test each part.
-                bound = float(np.linalg.norm(arena.delta(s.pos, centers), axis=1).max()) + radius
-                near, _ = segments_hit_sphere(arena, self.pos, moves, s.pos, bound)
+                # Long hull: only bolts that could reach some part of it test each part.
+                near = (np.linalg.norm(arena.delta(self.pos[:, None, :], centers[None, :, :]), axis=2).min(axis=1)
+                        <= reach + radius)
                 hit = np.zeros(n, dtype=bool)
                 t = np.full(n, np.inf)
                 idx = np.nonzero(near)[0]

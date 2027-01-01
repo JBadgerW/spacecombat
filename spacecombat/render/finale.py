@@ -162,7 +162,7 @@ class Finale:
 
     def _camera_pos(self, angle: float) -> np.ndarray:
         off = np.array([math.sin(angle) * CAM_DIST, CAM_HEIGHT * self.up, math.cos(angle) * CAM_DIST])
-        return self.arena.wrap(self.wreck + off)
+        return self.arena.inside(self.arena.wrap(self.wreck + off), 20.0)
 
     def view(self) -> tuple[np.ndarray, np.ndarray]:
         pos = self._camera_pos(self.angle + ORBIT * self.since_blast)
@@ -211,7 +211,7 @@ class Finale:
                 self.effects.explode(s.pos, s.R, np.zeros(3), s.color, model=GUN)
 
     # ---- drawing ----------------------------------------------------------
-    def draw(self, surf, wire, draw_bolts) -> None:
+    def draw(self, surf, wire, draw_bolts, draw_carriers) -> None:
         """Draw the ships, shots and explosions (the caller draws the base)."""
         arena = self.arena
         k = max(0, min(self.next, len(self.frames)) - 1)
@@ -223,6 +223,7 @@ class Finale:
         coast = COAST * (1.0 - math.exp(-ahead / COAST))
         lost = self.world.ships[self.killed.victim_id]
 
+        carriers = []
         for sid, s in a.ships.items():
             if (self.exploded and sid == lost.id) or (self.broken and s.kind == "turret" and s.team == lost.team):
                 continue
@@ -241,11 +242,14 @@ class Finale:
             color = (255, 255, 255) if s.flash and not self.exploded else s.color
             if s.kind in ("gun", "turret"):
                 draw_gun(wire, surf, pos, R, color)
+            elif s.kind == "capital":
+                carriers.append((pos, R, color))
             else:
-                wire.draw_model(surf, CAPITAL if s.kind == "capital" else CRAFT_MODELS[s.craft], pos, R, color)
+                wire.draw_model(surf, CRAFT_MODELS[s.craft], pos, R, color)
 
         if self.exploded and not self.broken:        # (dead, so not in the last frame)
-            wire.draw_model(surf, CAPITAL, self.wreck, self.killed.R, PALETTE[lost.color])
+            carriers.append((self.wreck, self.killed.R, PALETTE[lost.color]))
+        draw_carriers(surf, carriers)
 
         live = a.bolt_life > ahead
         if live.any():

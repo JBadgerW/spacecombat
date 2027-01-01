@@ -3,12 +3,13 @@
 Crosshair, mouse virtual stick, enemy brackets, current target with lead pip
 and off-screen arrow, see-through throttle, shield and gun heat bars either side
 of the crosshair, score, kill feed, a top-down radar with your target and missiles
-beside it, PULL UP warning, damage flash,
+beside it, PULL UP (or DIVE, or TURN) warning, damage flash,
 death/respawn messages.
 """
 from __future__ import annotations
 
 import math
+import weakref
 
 import numpy as np
 import pygame
@@ -19,6 +20,7 @@ from ..sim.events import Hit, Killed, PowerupTaken, Respawned
 from ..sim.powerups import LABELS as POWERUP_LABELS
 from ..sim.rules import TEAMS, standings, team_scores
 from .cockpit import CockpitPanel, readout_box
+from .grid import WALL_COLOR
 from .models import PALETTE, POWERUP_COLORS
 from .vecfont import Font
 
@@ -140,7 +142,7 @@ class Hud:
             self._targets(surf, world, player, camera, poses)
         self._radar(surf, world, player, camera, poses, radar, radar_r)
         self._readouts(surf, world, player, poses, box)
-        self._score(surf, player, w)
+        self._score(surf, world, player, w)
 
         self.draw_feed(surf)
         toast_y = (self.panel_top - 30) if self.panel_top else h - 170
@@ -421,10 +423,11 @@ class Hud:
         layer.set_alpha(BAR_ALPHA)
         surf.blit(layer, layer.get_rect(center=(x, y)))
 
-    def _score(self, surf, player, w):
+    def _score(self, surf, world, player, w):
         self.text(surf, f"KILLS {player.kills}   DEATHS {player.deaths}", (20, 20), HUD_DIM)
-        sx, _, sz = player.sector.tolist()
-        self.text(surf, f"SECTOR {sx:+d} {sz:+d}", (w - 20, 20), HUD_DIM, right=True)
+        if not world.arena.walls:
+            sx, _, sz = player.sector.tolist()
+            self.text(surf, f"SECTOR {sx:+d} {sz:+d}", (w - 20, 20), HUD_DIM, right=True)
 
     def _radar(self, surf, world, player, camera, poses, center, r):
         """Top-down radar, heading up: you're at the centre, flying up the
@@ -452,6 +455,9 @@ class Hud:
             k = (r - 4) / rng if d <= rng else (r - 4) / max(d, 1e-6)
             return int(x0 + right * k), int(y0 - ahead * k), d <= rng
 
+        for a, b in scope_walls(world.arena, ppos, heading, rng):
+            k = (r - 4) / rng
+            pygame.draw.aaline(surf, WALL_ON_SCOPE, (x0 + a[0] * k, y0 - a[1] * k), (x0 + b[0] * k, y0 - b[1] * k))
         for ship in world.ships.values():
             if ship is player or not ship.alive or ship.gunner:
                 continue
@@ -490,13 +496,42 @@ class Hud:
             pygame.draw.line(surf, col, (bx - 1, by), (bx + 1, by))
 
 
+WALL_ON_SCOPE = scale(WALL_COLOR, 0.75)
+
+
+def scope_walls(arena, pos, heading: float, reach: float) -> list:
+    """The parts of the arena's walls within `reach`, for a heading-up radar: pairs
+    of (right, ahead) points, in world units from `pos`. Ports are gaps."""
+    if not arena.walls:
+        return []
+    ch, sh = math.cos(heading), math.sin(heading)
+    out = []
+    for axis, along in ((0, 2), (2, 0)):
+        for wall in (0.0, arena.size):
+            off = wall - float(pos[axis])
+            if abs(off) >= reach:
+                continue
+            half = math.sqrt(reach * reach - off * off)
+            lo, hi = max(-half, -float(pos[along])), min(half, arena.size - float(pos[along]))
+            spans = [lo]                              # from, to, from, to ...: with gaps at the ports
+            for p in sorted(arena.ports) if axis == 2 else ():
+                spans += [p.x - p.half - float(pos[0]), p.x + p.half - float(pos[0])]
+            spans.append(hi)
+            for v0, v1 in zip(spans[::2], spans[1::2]):
+                v0, v1 = max(v0, lo), min(v1, hi)
+                if v0 < v1:
+                    out.append(tuple((x * ch - z * sh, x * sh + z * ch) for x, z in
+                                     ((off, v) if axis == 0 else (v, off) for v in (v0, v1))))
+    return out
+
+
 _pull_up_memo: list = [None, ""]
 
 
 def pull_up(world, ship, seconds: float = 1.4) -> str:
-    """The warning to show if the ship will hit the ground, a roof or a
+    """The warning to show if the ship will hit the ground, a roof, a wall or a
     structure within `seconds` flying as it is, else "". (Worked out once per tick: the HUD and sound both ask.)"""
-    key = (id(world), world.tick, ship.id, seconds)
+    key = (weakref.ref(world), world.tick, ship.id, seconds)     # (an id could be reused by the next world)
     if _pull_up_memo[0] == key:
         return _pull_up_memo[1]
     move = ship.velocity * seconds
@@ -507,6 +542,10 @@ def pull_up(world, ship, seconds: float = 1.4) -> str:
     else:
         hit, _, k = world.terrain.segment_hits(world.arena, ship.pos[None, :], move[None, :],
                                                margin=ship.spec.radius * 0.6, ground=False)
-        warn = "" if not hit[0] else "DIVE" if world.terrain.hangs(int(k[0])) else "PULL UP"
+        if hit[0]:
+            warn = "DIVE" if world.terrain.hangs(int(k[0])) else "PULL UP"
+        else:
+            t, _ = world.arena.wall_times(ship.pos[None, :], move[None, :], ship.spec.radius * 0.8)
+            warn = "TURN" if t[0] <= 1.0 else ""
     _pull_up_memo[:] = [key, warn]
     return warn

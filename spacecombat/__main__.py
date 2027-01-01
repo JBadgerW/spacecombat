@@ -35,8 +35,9 @@ from .render.finale import CHAIN_TIME, Finale, Recorder, carrier_killed
 from .render import vecfont
 from .render.glow import Glow
 from .render.gunner_hud import GunnerHud
-from .render.grid import ROOF_COLOR, GroundGrid
+from .render.grid import ROOF_COLOR, GroundGrid, WallGrid
 from .render.hud import DANGER, HUD_DIM, pull_up
+from .render.ports import draw_through_ports
 from .render.models import (CAPITAL, CRAFT_MODELS, PALETTE, POWERUP_COLORS, POWERUP_MODELS,
                             draw_gun, missile_model)
 from .render.structures import StructureSet
@@ -155,8 +156,9 @@ class Game:
         self.recorder = Recorder()
         self.finale: Finale | None = None
         self._over: MatchOver | None = None      # the result, until the menu shows it
-        self.grid = GroundGrid(arena.size)
-        self.roof_grid = GroundGrid(arena.size) if arena.roof else None
+        self.grid = GroundGrid(arena.size, walls=arena.walls)
+        self.roof_grid = GroundGrid(arena.size, walls=arena.walls) if arena.roof else None
+        self.wall_grid = WallGrid(arena) if arena.walls else None
         self.hud.feed.clear()
         self.hud.killed_by = ""
         self.hud.leaving = False
@@ -486,6 +488,7 @@ class Game:
         self.draw_surroundings(surf)
         self.wire.lines_drawn = 0
         self.draw_structures(surf)
+        carriers = []
         for ship in world.ships.values():
             if not ship.alive or ship.gunner or (viewer.id in (ship.id, ship.manned_by) and not chase):
                 continue
@@ -495,8 +498,11 @@ class Game:
             color = (255, 255, 255) if world.time - ship.last_hit_time < 0.06 else PALETTE[ship.color]
             if ship.is_gun or ship.is_turret:
                 draw_gun(self.wire, surf, pos, R, color)
+            elif ship.is_capital:
+                carriers.append((pos, R, color))
             else:
-                self.wire.draw_model(surf, CAPITAL if ship.is_capital else CRAFT_MODELS[ship.craft], pos, R, color)
+                self.wire.draw_model(surf, CRAFT_MODELS[ship.craft], pos, R, color)
+        self.draw_carriers(surf, carriers)
         self.draw_powerups(surf)
         self.draw_lasers(surf, alpha)
         self.draw_missiles(surf, alpha)
@@ -556,7 +562,7 @@ class Game:
         self.draw_surroundings(surf)
         self.wire.lines_drawn = 0
         self.draw_structures(surf)
-        fin.draw(surf, self.wire, self.draw_bolts)
+        fin.draw(surf, self.wire, self.draw_bolts, self.draw_carriers)
         if self.state == FINALE:
             w, h = surf.get_size()
             if fin.since_blast > CHAIN_TIME + 0.4:
@@ -568,12 +574,14 @@ class Game:
         self.present(surf)
 
     def draw_surroundings(self, surf):
-        """The ground, and the sky or the roof."""
+        """The ground, the sky or the roof, and any walls."""
         if self.roof_grid is None:
             self.sky.draw(surf, self.camera)
         self.grid.draw(surf, self.camera)
         if self.roof_grid is not None:
             self.roof_grid.draw(surf, self.camera, self.world.arena.ceiling, ROOF_COLOR)
+        if self.wall_grid is not None:
+            self.wall_grid.draw(surf, self.camera)
 
     def draw_structures(self, surf):
         terrain = self.world.terrain
@@ -581,6 +589,22 @@ class Game:
             self._structures_of = terrain
             self.structures = StructureSet(terrain)
         self.wire.lines_drawn += self.structures.draw(surf, self.camera, self.world.arena, self.wire)
+
+    def draw_carriers(self, surf, carriers: list) -> None:
+        """The carriers, as (position, orientation, colour), and then the view through any ports."""
+        def draw():
+            for pos, R, color in carriers:
+                self.wire.draw_carrier(surf, CAPITAL, pos, R, color)
+
+        def beyond():
+            self.grid.draw(surf, self.camera, horizon=False)
+            if self.roof_grid is not None:
+                self.roof_grid.draw(surf, self.camera, self.world.arena.ceiling, ROOF_COLOR)
+            self.wall_grid.draw(surf, self.camera)
+            self.draw_structures(surf)
+            draw()
+        draw()
+        draw_through_ports(surf, self.camera, self.world.arena, beyond)
 
     def draw_powerups(self, surf):
         """Power-ups spin slowly in place, each kind its own shape and colour."""

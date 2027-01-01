@@ -218,4 +218,4 @@ class Ship:
         new_pos = self.pos + self.R[2] * self.speed * dt
         new_pos[1] = min(new_pos[1], arena.ceiling)
         self.sector += arena.crossings(new_pos)
-        self.pos = arena.wrap(new_pos)
+        self.pos = arena.inside(arena.wrap(new_pos))      # (out through a port, or stopped by the wall)

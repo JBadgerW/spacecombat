@@ -19,7 +19,7 @@ import pygame
 from ..math3d import heading_climb
 from ..sim import gunnery
 from ..sim.aim import intercept_time
-from .hud import DANGER, HUD_DIM, HUD_FAINT, HUD_GREEN, WARN, scale
+from .hud import DANGER, HUD_DIM, HUD_FAINT, HUD_GREEN, WALL_ON_SCOPE, WARN, scale, scope_walls
 from .models import PALETTE
 from .visor import VisorHud, polar, solid, stroke
 
@@ -582,6 +582,8 @@ class GunnerHud(VisorHud):
             d = math.hypot(right, ahead)
             q = (r - 4 * u) / max(d, rng)
             return float(x0 + right * q), float(y0 - ahead * q), d <= rng
+        for a, b in scope_walls(world.arena, poses[player.id][0], heading, rng):
+            pygame.draw.aaline(surf, WALL_ON_SCOPE, (x0 + a[0] * k, y0 - a[1] * k), (x0 + b[0] * k, y0 - b[1] * k))
         for ship in world.ships.values():
             if not ship.alive or ship.gunner or ship.id == gun.id or ship is gun.carrier or ship.is_turret:
                 continue

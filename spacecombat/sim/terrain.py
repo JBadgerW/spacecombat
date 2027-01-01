@@ -168,7 +168,8 @@ class Terrain:
         Otherwise None."""
         if not len(self):
             return None
-        rel = arena.delta(self.center, pos)                       # box centre -> point
+        # Box centre -> point. (Nothing stands near a port, so walls need no delta.)
+        rel = pos - self.center if arena.walls else arena.delta(self.center, pos)
         d = rel - np.clip(rel, -self.half, self.half)              # nearest box point -> point
         dist = np.linalg.norm(d, axis=1)
         k = int(np.argmin(dist))
@@ -187,11 +188,11 @@ class Terrain:
                      ground: bool = True):
         """Swept test of many segments (start, start + move) against every
         structure (grown by `margin`) and, if `ground`, the ground plane and
-        any roof.
+        any roof and walls.
 
         Returns (hit (M,), t (M,), index (M,)): t in [0, 1] is how far along
         each segment it first touches something; index is the structure it
-        touches, or -1 for the ground or roof (or no hit).
+        touches, or -1 for the ground, roof or a wall (or no hit).
         """
         m = len(starts)
         t = np.full(m, np.inf)
@@ -205,24 +206,43 @@ class Terrain:
                 left = arena.ceiling - margin - starts[:, 1]
                 tr = np.where(left <= 0, 0.0, left / np.where(np.abs(dy) > 1e-12, dy, 1e-12))
                 t = np.where(dy > left, np.minimum(t, np.clip(tr, 0.0, 1.0)), t)
+            if arena.walls:
+                t = np.minimum(t, arena.wall_times(starts, moves, margin)[0])
         if len(self) and m:
-            rel = arena.delta(self.center[None, :, :], starts[:, None, :])    # (M,N,3) centre -> start
-            half = self.half[None, :, :] + margin
-            mv = moves[:, None, :]
-            mv = np.where(np.abs(mv) > 1e-12, mv, 1e-12)
-            t1 = (-half - rel) / mv
-            t2 = (half - rel) / mv
-            tmin = np.minimum(t1, t2).max(axis=2)
-            tmax = np.maximum(t1, t2).min(axis=2)
-            hit = (tmax >= np.maximum(tmin, 0.0)) & (tmin <= 1.0)
-            tb = np.where(hit, np.maximum(tmin, 0.0), np.inf)
-            k = np.argmin(tb, axis=1)
-            tk = tb[np.arange(m), k]
+            if arena.walls:                                                   # (M,N,3) centre -> start
+                rel = starts[:, None, :] - self.center[None, :, :]
+            else:
+                rel = arena.delta(self.center[None, :, :], starts[:, None, :])
+            tk, k = self._box_hits(rel, moves, margin)
             closer = tk < t
-            t = np.where(closer, tk, t)
-            idx = np.where(closer, k, idx)
+            t, idx = np.where(closer, tk, t), np.where(closer, k, idx)
+            end = starts[:, 2] + moves[:, 2]
+            if arena.ports and ((end < 0.0) | (end > arena.size)).any():     # what's beyond a port?
+                through = arena.wall_times(starts, moves, 0.0)[1]
+                on = np.nonzero(through)[0]
+                if len(on):
+                    rel = rel[on]
+                    rel[:, :, 2] -= through[on, None] * arena.size
+                    tk, k = self._box_hits(rel, moves[on], margin)
+                    closer = tk < t[on]
+                    t[on[closer]], idx[on[closer]] = tk[closer], k[closer]
         hit = np.isfinite(t)
         return hit, np.where(hit, t, 1.0), idx
+
+    def _box_hits(self, rel: np.ndarray, moves: np.ndarray, margin: float):
+        """(t, index) of the first structure each segment meets (t infinite if none).
+        rel (M,N,3): from each structure's centre to each segment's start."""
+        half = self.half[None, :, :] + margin
+        mv = moves[:, None, :]
+        mv = np.where(np.abs(mv) > 1e-12, mv, 1e-12)
+        t1 = (-half - rel) / mv
+        t2 = (half - rel) / mv
+        tmin = np.minimum(t1, t2).max(axis=2)
+        tmax = np.maximum(t1, t2).min(axis=2)
+        hit = (tmax >= np.maximum(tmin, 0.0)) & (tmin <= 1.0)
+        tb = np.where(hit, np.maximum(tmin, 0.0), np.inf)
+        k = np.argmin(tb, axis=1)
+        return tb[np.arange(len(moves)), k], k
 
     def line_clear(self, arena, a: np.ndarray, b: np.ndarray) -> bool:
         """True if nothing (no structure, not the ground) blocks the line a -> b."""
@@ -236,6 +256,8 @@ def in_lane(arena, pos: np.ndarray, lanes, margin: float = 0.0) -> bool:
 
 
 def _fits(arena, c, hv, centers, halves, gap, keep_out, lanes=()) -> bool:
+    if arena.walls and arena.wall_room(c) - max(hv[0], hv[2]) < gap:
+        return False                                 # leave room to fly between it and the wall
     if in_lane(arena, c, lanes, hv[0]):
         return False
     for x, z, r in keep_out:
