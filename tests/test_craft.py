@@ -102,6 +102,31 @@ def test_small_ships_are_harder_to_hit(foe, off, hit):
     assert any(isinstance(e, ev.Hit) for e in run(w, 0.3)) == hit
 
 
+def test_top_speeds():
+    t = Tuning()
+    assert [t.kit(c).ship.max_speed for c in (GNAT, ANVIL, MAUL)] == [330, 243, 255]
+
+
+def test_a_gnat_can_stop_and_still_turn():
+    w, a, _ = duel(GNAT, dist=1500)
+    a.throttle = 0.5
+    run(w, 1.0, {a.id: ControlState(throttle=-1.0)})
+    here, facing = a.pos.copy(), a.forward.copy()
+    run(w, 1.0, {a.id: ControlState(yaw=1.0)})
+    assert a.speed == 0 and np.allclose(a.pos, here) and float(facing @ a.forward) < 0.5
+
+
+def test_a_gnat_fires_five_times_as_long_as_a_dart():
+    def lasts(craft):
+        w, a, _ = duel(craft, dist=1500)
+        for tick in range(1200):
+            w.step({a.id: FIRE}, DT)
+            if a.overheated:
+                return (tick + 1) * DT
+    assert lasts(DART) == pytest.approx(3.0, abs=0.05)
+    assert lasts(GNAT) == pytest.approx(15.0, abs=0.05)
+
+
 def test_only_the_maul_starts_loaded():
     for craft, n in ((DART, 0), (GNAT, 0), (ANVIL, 0), (MAUL, 2)):
         w, me, _ = build_match(MatchSetup(bots=0, station=craft), "ME", seed=1)
@@ -163,7 +188,7 @@ def test_torpedoes_leave_from_alternate_wingtips():
 
 def test_a_torpedo_keeps_its_punch_if_its_pilot_changes_ship():
     w, a, b = duel(MAUL, ANVIL, dist=900)
-    b.shields = 220.0
+    b.shields = 200.0
     a.target_id, a.lock_progress = b.id, 1.0
     w._launch_missile(a, [])
     a.craft = DART
@@ -188,7 +213,7 @@ def test_changing_ship_in_a_match():
     assert [e.kind for e in evs if isinstance(e, ev.Killed)] == ["station"] and me.deaths == 0
     assert me.craft == DART                                      # (still the one that's blowing up)
     run(w, 3.2)
-    assert me.alive and me.craft == ANVIL and me.shields == 220
+    assert me.alive and me.craft == ANVIL and me.shields == 200
     w.request_station(me.id, True)
     run(w, 3.4)
     assert me.gunner

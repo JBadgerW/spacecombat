@@ -83,7 +83,7 @@ def build_match(setup: MatchSetup, player_name: str | None, tuning: Tuning | Non
 def start_in_gun(world, pilot, turret: int = 1) -> None:
     """Join the match in a gun: this one of the carrier's turrets if it's free
     (or the next that is, or the closest ground gun), or any ground gun when
-    there's no carrier. With every gun down, the pilot waits for one."""
+    there's no carrier. With none free, the pilot waits for one (see gunnery.step)."""
     free = gunnery.free_guns(world, pilot)
     battery = gunnery.battery(world, pilot.team) if pilot.team else []
     if not free:

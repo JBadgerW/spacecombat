@@ -100,8 +100,8 @@ stick's throttle lever is ignored until you first move it.
 - **Ground guns:** 10 orange turrets (more in the same scenarios), some on bunker roofs and some on the
   open ground. Each shoots at any pilot it can see within 1,100 (6 damage a
   hit, about one shot every 1.7 seconds, not very accurately). Four laser hits
-  or one missile destroys a gun, and **it counts as a kill**. It's rebuilt 30
-  seconds later. Guns shoot at every pilot, in team games too.
+  or one missile destroys a gun, and **it counts as a kill**. It's rebuilt 2
+  minutes later. Guns shoot at every pilot, in team games too.
 - **Radar:** top down, heading up: you're the triangle in the centre, flying
   up the scope. The rim is visual range (1,800); anything farther sits dim on
   the rim in its direction. Guns show as small orange squares when they're in
@@ -114,8 +114,8 @@ stick's throttle lever is ignored until you first move it.
   generous than the wireframe). Shields: 100; they recharge at 6/second once
   you've gone 5 seconds without a hit. Ramming does 45 damage to both ships.
 - **Gun heat:** 3 seconds of steady fire overheats the guns, whatever their
-  fire rate. They then lock until they're completely cool. Cooling from full
-  takes 5 seconds, and each further overheat doubles that (10, 20, 40...)
+  fire rate (15 in a Gnat, 2.5 in an Anvil). They then lock until they're
+  completely cool. Cooling from full takes 5 seconds, and each further overheat doubles that (10, 20, 40...)
   until you're destroyed. Let go before the HEAT bar fills and they never
   lock. Bots' guns heat up too, but they hold their fire in time.
 - **Aim assist** (Off / Low / High, default High; set it before choosing a scenario): a bolt
@@ -280,14 +280,15 @@ carriers. Someone joining a LAN game chooses on the Join screen.
   your target (range, closing speed, flight time, lead), the nearest threats, and
   the state of your carrier's other turrets.
 - **When your gun is destroyed** you take another after 3 seconds: a free turret on
-  your carrier if there is one, otherwise the nearest free ground gun. If every
-  gun is down, you wait for the first to be rebuilt.
+  your carrier if there is one, otherwise the nearest free ground gun. If none
+  is free, the destroyed ground gun closest to your carrier is rebuilt for you at once,
+  however long it had left (without a carrier, the one closest to where you were).
 - **Friendly fire:** your own side's pilots can hit a turret with a player in it
   (nobody scores for that, and friendly bots don't aim at it). Turrets that run
   themselves are still safe from their own side.
 - **Changing over:** pause menu, **Change Station**: any ship, or any free gun. What
   you leave blows up at once. A ship drops its missiles and rapid-fire guns; a
-  gun is gone for its usual rebuilding time (4 minutes on a carrier, 30 seconds
+  gun is gone for its usual rebuilding time (4 minutes on a carrier, 2 minutes
   on the ground). It takes 3 seconds and doesn't count as a death.
 - A gunner is one of the pilots in the match, and scores like one.
 
@@ -304,15 +305,17 @@ during a match: pause menu, **Change Station**. Bots all fly Darts.
 | | Dart | Gnat | Anvil | Maul |
 |---|---|---|---|---|
 | Role | all-rounder | dogfighter | heavy gunship | torpedo bomber |
-| Speed | 85-380 | 70-330 | 60-270 | 65-300 |
+| Speed | 85-380 | 0-330 | 60-243 | 65-255 |
 | Turn (degrees/s) | 69 | 115 | 43 | 40 |
 | Steepest climb | 34 deg | 46 deg | 26 deg | 26 deg |
-| Shields | 100 | 55 | 220 | 150 |
+| Shields | 100 | 55 | 200 | 150 |
 | Laser damage, a second at the full rate | 100 | 67 | 167 | 63 |
 | Bolts hit within | 30 | 22 | 42 | 40 |
 | Carries | 4 missiles | none | 4 missiles | 2 torpedoes |
 
-- **Gnat:** can't lock or carry missiles, and leaves missile pickups for others.
+- **Gnat:** can stop completely at zero throttle, and fires for 15 seconds before its guns
+  overheat, five times as long as a Dart. It can't lock or carry missiles, and leaves
+  missile pickups for others.
 - **Anvil:** its four cannons overheat in 2.5 seconds instead of 3.
 - **Maul:** starts every life with both torpedoes. Each does 250 damage, so five sink
   a carrier. They're slower than missiles (450) and turn wide. A missile pickup

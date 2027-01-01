@@ -221,20 +221,62 @@ def test_you_move_to_another_turret_then_to_the_nearest_ground_gun():
     assert me.post == seen[0]
 
 
-def test_occupied_guns_are_passed_over_and_with_none_left_you_wait():
+def destroy_all(w, me, crew=()):
+    """Every gun `me` could use, theirs last, except those with these pilots in."""
+    for g in w.turrets_of(1) + w.guns():
+        if g.id != me.post and g.manned_by not in [p.id for p in crew]:
+            w.damage(g, 1e6, 0, g.pos, "laser", [])
+    w.damage(w.ships[me.post], 1e6, 0, me.pos, "laser", [])
+
+
+def test_with_no_gun_free_the_ground_gun_nearest_your_carrier_is_rebuilt():
     w, me = carrier_match(1)
     mate = w.add_ship("MATE", team=1)
     gunnery.man(w, mate, w.turrets_of(1)[1])
-    for t in w.turrets_of(1):
-        if not t.manned_by:
-            w.damage(t, 1e6, 0, t.pos, "laser", [])
+    me.pos = w.capital_of(2).pos.copy()
+    destroy_all(w, me, [mate])
+    run(w, 2.9)
+    assert not me.alive and not any(g.alive for g in w.guns())
+    evs = run(w, 0.2)
+    gun = w.ships[me.post]
+    cap = w.capital_of(1)
+    assert me.alive and gun.alive and gun.is_gun and gun.shields == gun.spec.max_shields == me.shields
+    assert gun is min(w.guns(), key=lambda g: w.arena.distance(cap.pos, g.pos))
+    assert {e.ship_id for e in evs if isinstance(e, ev.Respawned)} == {gun.id, me.id}
+    others = [g for g in w.guns() if g is not gun]
+    assert not any(g.alive for g in others)               # the rest take their two minutes
+    assert all(g.respawn_timer == pytest.approx(120 - 3.1, abs=0.1) for g in others)
+
+
+def test_two_gunners_without_a_gun_get_one_each():
+    w, me = carrier_match(1)
+    mate = w.add_ship("MATE", team=1)
+    gunnery.man(w, mate, w.turrets_of(1)[1])
+    destroy_all(w, me)
+    run(w, 3.1)
+    assert me.alive and mate.alive and me.post != mate.post
+    assert all(w.ships[p.post].is_gun and w.ships[p.post].manned_by == p.id for p in (me, mate))
+
+
+def test_without_a_carrier_the_nearest_destroyed_gun_is_rebuilt():
+    w, me = base_match()
+    here = me.post
+    destroy_all(w, me)
+    run(w, 3.1)
+    assert me.alive and me.post == here
+
+
+def test_with_every_ground_gun_occupied_you_wait():
+    w, me = carrier_match(1)
     for g in w.guns():
-        w.damage(g, 1e6, 0, g.pos, "laser", [])
-    w.damage(w.ships[me.post], 1e6, 0, me.pos, "laser", [])
+        gunnery.man(w, w.add_ship("MATE", team=1), g)
+    for t in w.turrets_of(1):
+        w.damage(t, 1e6, 0, t.pos, "laser", [])
     run(w, 5.0)
-    assert not me.alive and gunnery.next_rebuild(w, me) == pytest.approx(w.tuning.guns.rebuild - 5.0, abs=0.1)
-    run(w, 26.0)
-    assert me.alive and w.ships[me.post].is_gun and mate.post != me.post
+    assert not me.alive and gunnery.spare_gun(w, me) is None
+    w.turrets_of(1)[0].respawn_timer = 0.1
+    run(w, 0.2)
+    assert me.alive and w.ships[me.post].is_turret
 
 
 def test_a_gun_you_take_over_keeps_its_damage():

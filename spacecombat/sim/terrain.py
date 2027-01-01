@@ -53,7 +53,7 @@ class GunSpec:
     damage: float = 6.0
     error: float = 0.07                  # radians of aiming scatter
     bolt_speed: float = 1700.0
-    rebuild: float = 30.0                # seconds after being destroyed
+    rebuild: float = 120.0               # seconds after being destroyed
 
     def ship_spec(self):
         from .ship import ShipSpec

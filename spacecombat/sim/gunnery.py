@@ -108,6 +108,16 @@ def free_guns(world, pilot) -> list:
     return [g for group in (own, world.guns()) for g in sorted(group, key=far) if g.alive and not g.manned_by]
 
 
+def spare_gun(world, pilot):
+    """With no gun free, the one that's rebuilt early for this pilot: the destroyed
+    ground gun closest to their carrier (or to where they are, without one).
+    None if every ground gun is standing, with someone in it."""
+    carrier = world.capital_of(pilot.team) if pilot.team else None
+    here = (carrier or pilot).pos
+    return min((g for g in world.guns() if not g.alive),
+               key=lambda g: float(np.linalg.norm(world.arena.delta(here, g.pos))), default=None)
+
+
 def next_rebuild(world, pilot) -> float:
     """Seconds until a gun this pilot could use is rebuilt."""
     guns = world.guns() + (world.turrets_of(pilot.team) if pilot.team else [])
@@ -217,6 +227,11 @@ def step(world, pilot, ctl: ControlState, dt: float, events: list) -> None:
         pilot.respawn_timer = max(0.0, pilot.respawn_timer - dt)
         if pilot.respawn_timer <= 0:
             free = free_guns(world, pilot)
+            spare = None if free else spare_gun(world, pilot)
+            if spare is not None:
+                world.respawn(spare, events)
+                spare.respawn_timer = 0.0
+                free = [spare]
             if free:
                 man(world, pilot, next((g for g in free if g.id == pilot.wanted_post), free[0]))
                 events.append(Respawned(pilot.id))

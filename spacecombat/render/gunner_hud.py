@@ -142,10 +142,11 @@ class GunnerHud(VisorHud):
         self._alarm(surf, "CHANGING STATION" if self.leaving else "GUN DESTROYED", A.mid(0, -36), DANGER, 20)
         if self.killed_by:
             self._put(surf, f"BY {self.killed_by}", A.mid(0, -4), DANGER, 11, "c")
-        if player.respawn_timer > 0 or gunnery.free_guns(world, player):
+        if (player.respawn_timer > 0 or gunnery.free_guns(world, player)
+                or gunnery.spare_gun(world, player) is not None):
             line = f"NEXT GUN IN {math.ceil(player.respawn_timer)}"
         else:
-            line = f"NO GUN IS WORKING. FIRST REBUILT IN {math.ceil(gunnery.next_rebuild(world, player))}"
+            line = f"NO GUN IS FREE. NEXT REBUILT IN {math.ceil(gunnery.next_rebuild(world, player))}"
         self._put(surf, line, A.mid(0, 20), HUD_GREEN, 11, "c")
 
     # ---- the gun ------------------------------------------------------------
