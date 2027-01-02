@@ -60,7 +60,7 @@ def test_options_menu_applies_and_saves(game):
         m.act("right" if d > 0 else "left")
     adjust("PHOSPHOR GLOW")
     assert game.glow.level == game.cfg["video"]["glow"] != "off"
-    adjust("HUD STYLE")
+    adjust("HUD STYLE", -1)
     assert type(game.hud) is Hud
     adjust("LETTERING")
     assert vecfont.STYLE == "classic"
@@ -72,7 +72,7 @@ def test_options_menu_applies_and_saves(game):
     m.selected = labels.index("RESET OPTIONS")
     m.act("select")
     assert vecfont.STYLE == "vector" and game.glow.level == "off" and game.camera.fov_deg == 75
-    assert isinstance(game.hud, VisorHud)
+    assert type(game.hud) is VisorHud
 
 
 def test_cockpit_panel_layout():

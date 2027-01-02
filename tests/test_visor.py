@@ -1,4 +1,4 @@
-"""The visor HUD: it draws in every situation, and switching styles keeps messages."""
+"""The HUD styles: each draws in every situation, and switching keeps messages."""
 import numpy as np
 import pygame
 import pytest
@@ -7,7 +7,8 @@ from spacecombat import config
 from spacecombat.__main__ import Game
 from spacecombat.match import MatchSetup
 from spacecombat.render.hud import DANGER, HUD_GREEN, WARN, Hud
-from spacecombat.render.visor import Art, VisorHud, make_hud
+from spacecombat.render.styles import STYLES, make_hud
+from spacecombat.render.visor import Art, VisorHud
 from spacecombat.sim.weapons import Missile
 
 
@@ -36,8 +37,11 @@ def test_visor_is_the_default_and_switching_keeps_messages():
     assert type(old) is Hud and old.toasts == hud.toasts and old.killed_by == "ACE"
 
 
-def test_draws_in_every_state(game):
+@pytest.mark.parametrize("style", list(STYLES))
+def test_draws_in_every_state(game, style):
     g, p = game, game.player
+    g.hud = make_hud(style)
+    assert type(g.hud) is STYLES[style]
     enemy = next(s for s in g.world.fighters() if s.team != p.team)
     everyone = [enemy] + [s for s in g.world.ships.values() if s.is_capital or s.is_turret or s.is_gun]
     for target in everyone + [None]:                      # each kind of target, ahead and out of view
@@ -59,9 +63,11 @@ def test_draws_in_every_state(game):
     draw(g)
 
 
-def test_free_for_all_with_and_without_rivals():
+@pytest.mark.parametrize("style", list(STYLES))
+def test_free_for_all_with_and_without_rivals(style):
     for bots in (0, 2):
         g = Game(config.load(), seed=3, start=MatchSetup(bots=bots, difficulty="drones", score_limit=0))
+        g.hud = make_hud(style)
         try:
             draw(g)
         finally:
@@ -106,3 +112,63 @@ def test_heat_arc_fills_and_turns_red(game):
         seen.append(game.screen.get_at((round(x), round(y)))[:3])
     assert max(seen[0]) < 100
     assert seen[1] == WARN and seen[2] == DANGER
+
+
+def lit(g):
+    """The picture, with the HUD alone on black."""
+    draw(g)
+    return pygame.surfarray.array3d(g.screen).astype(int)
+
+
+@pytest.mark.parametrize("style", list(STYLES))
+def test_every_style_shows_the_hull_if_the_ship_has_one(game, style):
+    g, p = game, game.player
+    g.hud = make_hud(style)
+    p.invulnerable = 0.0
+    full = lit(g)
+    p.hull = 10.0
+    assert (lit(g) != full).any()                         # damage shows
+    p.craft = "gnat"
+    g.world.fit(p)
+    assert p.max_hull == 0
+    bare = lit(g)
+    p.hull = 0.0
+    assert (lit(g) == bare).all()                         # nothing to show
+
+
+@pytest.mark.parametrize("style", ["eagle", "deck"])
+def test_the_console_covers_a_target_behind_it(game, style):
+    g, p = game, game.player
+    g.hud = make_hud(style)
+    w, h = g.screen.get_size()
+    enemy = next(s for s in g.world.fighters() if s.team != p.team)
+    p.target_id = enemy.id
+    at = (w // 2 + int(0.085 * w), int(0.97 * h))         # beside the radar
+    c = np.array([(at[0] - w / 2) / g.camera.focal, -(at[1] - h / 2) / g.camera.focal, 1.0]) * 400.0
+    enemy.pos = g.world.arena.wrap(p.pos + c @ p.R)
+    near = lit(g)[at[0] - 8:at[0] + 9, at[1] - 8:at[1] + 9]
+    assert near.sum() == 0
+
+
+@pytest.mark.parametrize("size", [(1024, 768), (1720, 720), (2560, 1440)])
+@pytest.mark.parametrize("style", list(STYLES))
+def test_any_window_shape(game, style, size):
+    game.screen = pygame.Surface(size)
+    game.camera.resize(*size)
+    game.hud = make_hud(style)
+    draw(game)
+
+
+def test_options_offer_every_style_and_explain_it(game):
+    from spacecombat.render.styles import HINTS
+    from spacecombat.ui.menus import OptionsMenu
+    assert set(HINTS) == set(STYLES)
+    menu = OptionsMenu(game)
+    menu.build()
+    item = next(i for i in menu.items if i.label == "HUD STYLE")
+    seen = set()
+    for _ in STYLES:
+        item.on_adjust(1)
+        assert type(game.hud) is STYLES[game.cfg["video"]["hud"]] and item.hint() == HINTS[game.cfg["video"]["hud"]]
+        seen.add(game.cfg["video"]["hud"])
+    assert seen == set(STYLES)

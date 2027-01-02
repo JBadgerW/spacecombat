@@ -12,6 +12,7 @@ import pygame
 from .. import config
 from ..match import DART, GUN, MAX_SHIPS, STATIONS, MatchSetup
 from ..render import art
+from ..render.styles import HINTS as HUD_HINTS
 from ..scenarios import SCENARIOS, load_setup, remember
 from ..sim import gunnery
 from ..sim.hangar import CRAFT
@@ -745,8 +746,8 @@ class OptionsMenu(Screen):
                  on_adjust=lambda d: self.choose("glow", ["off", "low", "high"], d),
                  hint="A soft halo around the lines, like a vector monitor (costs a few ms a frame)"),
             Item("HUD STYLE", value=lambda: v["hud"].upper(),
-                 on_adjust=lambda d: self.choose("hud", ["visor", "classic"], d),
-                 hint="Visor: a framed gunsight with everything around it. Classic: bars and a console"),
+                 on_adjust=lambda d: self.choose("hud", list(HUD_HINTS), d),
+                 hint=lambda: HUD_HINTS.get(v["hud"], "")),
             Item("LETTERING", value=lambda: v["text"].upper(),
                  on_adjust=lambda d: self.choose("text", ["vector", "classic"], d),
                  hint="Vector: drawn with lines like the old cabinets. Classic: an ordinary font"),

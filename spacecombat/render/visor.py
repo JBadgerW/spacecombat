@@ -8,6 +8,9 @@ they can't be mistaken for an enemy (enemies can be red too).
 Everything is laid out for a 1280 x 720 window and scaled to the real one. The
 parts that never change are drawn once per window size, smoothly, and kept; only
 what moves is drawn each frame.
+
+The other framed styles (eagle.py, halo.py, deck.py) build on this one: they give
+their own Layout and override the methods that place things.
 """
 from __future__ import annotations
 
@@ -74,15 +77,114 @@ def band(x, y, r0, r1, a0, a1) -> list:
     return [polar(x, y, r1, a) for a in angles] + [polar(x, y, r0, a) for a in reversed(angles)]
 
 
-class Art:
-    """The parts that never change, for one window size."""
+def level_color(frac: float) -> tuple:
+    """For shields and hulls: green, then yellow, then red."""
+    return HUD_GREEN if frac > 0.5 else WARN if frac > CRITICAL else DANGER
+
+
+class Layout:
+    """Where things go in one window size, and the tools for drawing the parts that never change."""
+
+    radar_at, radar_r = (640, RADAR_Y), RADAR_R     # foot() units
 
     def __init__(self, size: tuple[int, int]):
         self.size = size
         w, h = size
         self.u = min(w / 1280.0, h / 720.0)
         self.cx, self.cy = w / 2.0, h / 2.0
-        cx = 640.0
+        self.build()
+        self.radar = self.radar_place()
+        self.scope = self._scope_tile()
+
+    def build(self) -> None:
+        """Draw the style's fixed parts."""
+
+    def radar_place(self) -> tuple[float, float]:
+        return self.foot(*self.radar_at)
+    # ---- design units -> pixels, by what a thing is anchored to -------------
+    def mid(self, x, y):
+        """From the centre of the window."""
+        return self.cx + x * self.u, self.cy + y * self.u
+
+    def head(self, x, y):
+        """x as in a 1280 wide window; y from the top."""
+        return self.cx + (x - 640) * self.u, y * self.u
+
+    def foot(self, x, y):
+        """x as in a 1280 wide window; y (negative) from the bottom."""
+        return self.cx + (x - 640) * self.u, self.size[1] + y * self.u
+
+    def edge(self, side, x, y):
+        """x in from the window's left (side -1) or right (1) edge; y from the top, or if negative the bottom."""
+        return (x * self.u if side < 0 else self.size[0] - x * self.u), (y * self.u if y >= 0 else self.size[1] + y * self.u)
+
+    @staticmethod
+    def _around(pts, pad) -> tuple:
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return min(xs) - pad, min(ys) - pad, max(xs) - min(xs) + 2 * pad, max(ys) - min(ys) + 2 * pad
+
+    def _tile(self, anchor, rect, strokes) -> tuple[pygame.Surface, tuple[int, int]]:
+        """Draw strokes (points, color, width) big, shrink them, and return
+        the picture (black = clear: it's added to the view) and its place."""
+        at = anchor if callable(anchor) else {"mid": self.mid, "top": self.head, "bottom": self.foot}[anchor]
+        x0, y0 = at(rect[0], rect[1])
+        px, py = math.floor(x0), math.floor(y0)
+        w, h = math.ceil(rect[2] * self.u) + 2, math.ceil(rect[3] * self.u) + 2
+        big = pygame.Surface((w * SMOOTH, h * SMOOTH))
+        for pts, color, width in strokes:
+            pts = [((sx - px) * SMOOTH, (sy - py) * SMOOTH) for sx, sy in (at(*p) for p in pts)]
+            stroke(big, pts, color, width * max(1.0, self.u) * SMOOTH)
+        return pygame.transform.smoothscale(big, (w, h)), (px, py)
+
+    @staticmethod
+    def _shade(at, pts) -> tuple[pygame.Surface, tuple[int, int]]:
+        pts = [at(*p) for p in pts]
+        x, y = (math.floor(min(p[i] for p in pts)) for i in (0, 1))
+        w, h = (math.ceil(max(p[i] for p in pts)) - (x, y)[i] + 1 for i in (0, 1))
+        layer = pygame.Surface((w, h))
+        layer.fill((255, 255, 255))
+        pygame.draw.polygon(layer, (SHADE, SHADE, SHADE), [(px - x, py - y) for px, py in pts])
+        return layer, (x, y)
+
+    def _lines(self, pts, color, width: float, closed: bool = False) -> list:
+        """A tile for each of some long joined lines (points in pixels), so that
+        adding them to the view doesn't cost a tile the size of the whole shape."""
+        tiles, wide = [], width * max(1.0, self.u)
+        for a, b in zip(pts, pts[1:] + (pts[:1] if closed else [])):
+            x0, y0 = (math.floor(min(a[i], b[i]) - wide - 1) for i in (0, 1))
+            w, h = (math.ceil(max(a[i], b[i]) + wide + 1) - (x0, y0)[i] for i in (0, 1))
+            big = pygame.Surface((w * SMOOTH, h * SMOOTH))
+            stroke(big, [((x - x0) * SMOOTH, (y - y0) * SMOOTH) for x, y in (a, b)], color, wide * SMOOTH)
+            tiles.append((pygame.transform.smoothscale(big, (w, h)), (x0, y0)))
+        return tiles
+
+    def _ring(self, r: float, color, width: float, dash: float = 0.0):
+        """A circle around the crosshair, as a tile; `dash` is the length of its dashes in degrees."""
+        if dash:
+            n = round(180 / dash)
+            arcs = [[polar(0, 0, r, 360 * i / n + dash * k / 2) for k in range(3)] for i in range(n)]
+        else:
+            arcs = [[polar(0, 0, r, a) for a in range(0, 361, 3)]]
+        return self._tile("mid", (-r - 4, -r - 4, 2 * r + 8, 2 * r + 8), [(a, color, width) for a in arcs])
+
+    def _scope_tile(self):
+        """The radar's rings and ticks, and the edges of what you can see."""
+        D, F, r, u = HUD_DIM, HUD_FAINT, self.radar_r, self.u
+        half = 37.5                                              # half of a 75 degree view
+        scope = [([polar(0, 0, r, a) for a in range(0, 361, 4)], D, 1.5),
+                 ([polar(0, 0, r / 2, a) for a in range(0, 361, 6)], F, 1.1)]
+        for a in range(0, 360, 30):
+            scope.append(([polar(0, 0, r, a), polar(0, 0, r - (7 if a % 90 == 0 else 4), a)], D, 1.1))
+        for a in (-half, half):
+            scope.append(([polar(0, 0, 8, a), polar(0, 0, r - 1, a)], F, 1.1))
+        x0, y0 = self.radar
+        return self._tile(lambda x, y: (x0 + x * u, y0 + y * u), (-r - 3, -r - 3, 2 * r + 6, 2 * r + 6), scope)
+
+
+class Art(Layout):
+    """The visor's fixed parts."""
+
+    def build(self) -> None:
         G, D, F = HUD_GREEN, HUD_DIM, HUD_FAINT
         self.top = self._tile("top", (140, 0, 1000, 84), [
             ([(150, 30), (330, 30), (372, 64), (500, 64), (526, 44)], F, 1.4),
@@ -128,70 +230,24 @@ class Art:
                        self._shade(self.foot, [(395, -118), (428, -164), (852, -164), (885, -118)]),
                        self._shade(self.foot, [(374, -18), (374, -98), (184, -98), (168, -82), (168, -18)]),
                        self._shade(self.foot, [(906, -18), (906, -98), (1096, -98), (1112, -82), (1112, -18)])]
-        ry = RADAR_Y
-        half = 37.5                                              # half of a 75 degree view
-        scope = [([polar(cx, ry, RADAR_R, a) for a in range(0, 361, 4)], D, 1.5),
-                 ([polar(cx, ry, RADAR_R / 2, a) for a in range(0, 361, 6)], F, 1.1)]
-        for a in range(0, 360, 30):
-            scope.append(([polar(cx, ry, RADAR_R, a), polar(cx, ry, RADAR_R - (7 if a % 90 == 0 else 4), a)], D, 1.1))
-        for a in (-half, half):
-            scope.append(([polar(cx, ry, 8, a), polar(cx, ry, RADAR_R - 1, a)], F, 1.1))
-        self.scope = self._tile("bottom", (cx - RADAR_R - 3, ry - RADAR_R - 3, 2 * RADAR_R + 6, 2 * RADAR_R + 6), scope)
-
-    # ---- design units -> pixels, by what a thing is anchored to -------------
-    def mid(self, x, y):
-        """From the centre of the window."""
-        return self.cx + x * self.u, self.cy + y * self.u
-
-    def head(self, x, y):
-        """x as in a 1280 wide window; y from the top."""
-        return self.cx + (x - 640) * self.u, y * self.u
-
-    def foot(self, x, y):
-        """x as in a 1280 wide window; y (negative) from the bottom."""
-        return self.cx + (x - 640) * self.u, self.size[1] + y * self.u
-
-    @staticmethod
-    def _around(pts, pad) -> tuple:
-        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        return min(xs) - pad, min(ys) - pad, max(xs) - min(xs) + 2 * pad, max(ys) - min(ys) + 2 * pad
-
-    def _tile(self, anchor: str, rect, strokes) -> tuple[pygame.Surface, tuple[int, int]]:
-        """Draw strokes (points, color, width) big, shrink them, and return
-        the picture (black = clear: it's added to the view) and its place."""
-        at = {"mid": self.mid, "top": self.head, "bottom": self.foot}[anchor]
-        x0, y0 = at(rect[0], rect[1])
-        px, py = math.floor(x0), math.floor(y0)
-        w, h = math.ceil(rect[2] * self.u) + 2, math.ceil(rect[3] * self.u) + 2
-        big = pygame.Surface((w * SMOOTH, h * SMOOTH))
-        for pts, color, width in strokes:
-            pts = [((sx - px) * SMOOTH, (sy - py) * SMOOTH) for sx, sy in (at(*p) for p in pts)]
-            stroke(big, pts, color, width * max(1.0, self.u) * SMOOTH)
-        return pygame.transform.smoothscale(big, (w, h)), (px, py)
-
-    @staticmethod
-    def _shade(at, pts) -> tuple[pygame.Surface, tuple[int, int]]:
-        pts = [at(*p) for p in pts]
-        x, y = (math.floor(min(p[i] for p in pts)) for i in (0, 1))
-        w, h = (math.ceil(max(p[i] for p in pts)) - (x, y)[i] + 1 for i in (0, 1))
-        layer = pygame.Surface((w, h))
-        layer.fill((255, 255, 255))
-        pygame.draw.polygon(layer, (SHADE, SHADE, SHADE), [(px - x, py - y) for px, py in pts])
-        return layer, (x, y)
 
 
 class VisorHud(Hud):
     """Drop-in for Hud: the same information and messages, laid out as a visor."""
 
+    LAYOUT = Art
+    MISSILE_Y, PULL_Y = -138, 136            # where the alarms go, from the middle
+    TOASTS = ("foot", -180, -20)             # measured from, the first one's height, and the step to the next
+
     def __init__(self):
         super().__init__()
-        self.art: Art | None = None
+        self.art: Layout | None = None
         self.fonts: dict = {}
 
     # ---- helpers ----------------------------------------------------------
     def _art(self, surf) -> Art:
         if self.art is None or self.art.size != surf.get_size():
-            self.art = Art(surf.get_size())
+            self.art = self.LAYOUT(surf.get_size())
             self.fonts = {}
         return self.art
 
@@ -234,11 +290,23 @@ class VisorHud(Hud):
 
     # ---- main draw ----------------------------------------------------------
     def draw(self, surf, world, player, camera, poses, fps, debug, extra=(), stick=None, chase=False):
-        A, u = self._art(surf), self.art.u
+        self._art(surf)
         self.panel_top = None
-        w, h = surf.get_size()
-        frac = max(0.0, player.shields / player.spec.max_shields)
+        self._layout(surf, world, player, camera, poses, stick, chase)
+        self._messages(surf, world, player)
+        if self.damage_flash > 0:
+            k = self.damage_flash / 0.35
+            pygame.draw.rect(surf, scale(DANGER, k), (0, 0, *surf.get_size()), max(1, int(10 * k)))
+        if debug:
+            lines = [f"FPS {fps:5.1f}",
+                     f"POS {player.pos[0]:6.0f} {player.pos[1]:6.0f} {player.pos[2]:6.0f}"] + list(extra)
+            for i, s in enumerate(lines):
+                self.text(surf, s, (20, 60 + 18 * i), HUD_DIM)
 
+    def _layout(self, surf, world, player, camera, poses, stick, chase):
+        """Everything but the messages and alarms."""
+        A = self.art
+        frac = max(0.0, player.shields / player.spec.max_shields)
         for layer, place in A.shades:
             surf.blit(layer, place, special_flags=pygame.BLEND_RGB_MULT)
         self._show(surf, A.top)
@@ -259,35 +327,30 @@ class VisorHud(Hud):
         self._put(surf, f"KILLS {player.kills}", A.foot(186, -58), HUD_DIM)
         self._put(surf, f"DEATHS {player.deaths}", A.foot(186, -40), HUD_DIM)
 
+    def _messages(self, surf, world, player):
+        A = self.art
         self.draw_feed(surf)
+        anchor, y0, step = self.TOASTS
         for i, (msg, _) in enumerate(self.toasts):
-            x, y = A.foot(640, -180)
-            self._put(surf, msg, (x, y - 20 * u * i), HUD_GREEN, 11, "c")
-
+            x, y = getattr(A, anchor)(0 if anchor == "mid" else 640, y0 + step * i)
+            self._put(surf, msg, (x, y), HUD_GREEN, 11, "c")
         if not player.alive:
             self._alarm(surf, "CHANGING STATION" if self.leaving else "DESTROYED", A.mid(0, -36), DANGER, 20)
             if self.killed_by:
                 self._put(surf, f"BY {self.killed_by}", A.mid(0, -4), DANGER, 11, "c")
             self._put(surf, f"RESPAWN IN {max(0.0, player.respawn_timer):.0f}", A.mid(0, 20), HUD_GREEN, 11, "c")
-        else:
-            if player.invulnerable > 0:
-                self._put(surf, "SPAWN SHIELD", A.mid(0, 60), WARN, 11, "c")
-            if player.incoming:
-                self._missile_alarm(surf, world, player)
-            if pull_up(world, player):
-                self._alarm(surf, pull_up(world, player), A.mid(0, 136), WARN, 18, (self.clock % 0.4) < 0.25)
-            if player.overheated:
-                self._put(surf, "GUNS LOCKED", A.mid(0, 162), DANGER, 10, "c")
+            return
+        if player.invulnerable > 0:
+            self._put(surf, "SPAWN SHIELD", A.mid(0, 60), WARN, 11, "c")
+        if player.incoming:
+            self._missile_alarm(surf, world, player)
+        if pull_up(world, player):
+            self._alarm(surf, pull_up(world, player), A.mid(0, self.PULL_Y), WARN, 18, (self.clock % 0.4) < 0.25)
+        if player.overheated:
+            self._guns_locked(surf, world, player)
 
-        if self.damage_flash > 0:
-            k = self.damage_flash / 0.35
-            pygame.draw.rect(surf, scale(DANGER, k), (0, 0, w, h), max(1, int(10 * k)))
-
-        if debug:
-            lines = [f"FPS {fps:5.1f}",
-                     f"POS {player.pos[0]:6.0f} {player.pos[1]:6.0f} {player.pos[2]:6.0f}"] + list(extra)
-            for i, s in enumerate(lines):
-                self.text(surf, s, (20, 60 + 18 * i), HUD_DIM)
+    def _guns_locked(self, surf, world, player):
+        self._put(surf, "GUNS LOCKED", self.art.mid(0, 162), DANGER, 10, "c")
 
     def draw_feed(self, surf):
         A = self._art(surf)
@@ -306,15 +369,7 @@ class VisorHud(Hud):
             self._put(surf, limit, A.head(640, 52), HUD_DIM, 8.5, "c")
         else:
             self._put(surf, limit, A.head(640, 54), HUD_DIM, 8.5, "c")
-        if rules.mode == TEAMS:
-            scores = team_scores(world)
-            sides = [(-1, scores[1], PALETTE[1], ""), (1, scores[2], PALETTE[2], "")]
-        else:                                    # you, and the best of the others
-            rival = next((s for s in standings(world) if s is not player), None)
-            sides = [(-1, player.kills, HUD_GREEN, "YOU")]
-            if rival is not None:
-                sides.append((1, rival.kills, PALETTE[rival.color], rival.name))
-        for side, score, color, name in sides:
+        for side, score, color, name in self._sides(world, player):
             self._put(surf, score, A.head(640 + side * 66, 28), color, 20, "c")
             if name:
                 self._put(surf, name, A.head(640 + side * 160, 47), scale(color, 0.85), 9, "r" if side < 0 else "l")
@@ -323,6 +378,18 @@ class VisorHud(Hud):
                 cap = world.capital_of(team)
                 if cap is not None:
                     self._hull(surf, cap, side)
+
+    @staticmethod
+    def _sides(world, player) -> list[tuple]:
+        """The score race: (-1 = left or 1 = right, score, colour, name, which is "" for a team)."""
+        if world.rules.mode == TEAMS:
+            scores = team_scores(world)
+            return [(-1, scores[1], PALETTE[1], ""), (1, scores[2], PALETTE[2], "")]
+        rival = next((s for s in standings(world) if s is not player), None)
+        sides = [(-1, player.kills, HUD_GREEN, "YOU")]       # you, and the best of the others
+        if rival is not None:
+            sides.append((1, rival.kills, PALETTE[rival.color], rival.name))
+        return sides
 
     def _hull(self, surf, cap, side):
         """A carrier's hull, draining toward the middle of the screen."""
@@ -354,7 +421,7 @@ class VisorHud(Hud):
         """Left of the frame: shields above (and the hull, in a ship that has one), speed below."""
         A, u = self.art, self.art.u
         x = -SIDE - 18
-        color = HUD_GREEN if frac > 0.5 else WARN if frac > CRITICAL else DANGER
+        color = level_color(frac)
         self._put(surf, "SHIELD", A.mid(x, -155), HUD_DIM, 8.5, "r")
         self._put(surf, f"{math.ceil(frac * player.spec.max_shields)}", A.mid(x, -134), color, 20, "r")
         wait = player.spec.regen_delay - player.since_hit
@@ -367,7 +434,7 @@ class VisorHud(Hud):
             pygame.draw.rect(surf, color if on else HUD_FAINT, (bx, by, 12 * u, max(1, (cell - 2.4) * u)))
         if player.max_hull:
             left = player.hull / player.max_hull
-            color = HUD_GREEN if left > 0.5 else WARN if left > CRITICAL else DANGER
+            color = level_color(left)
             self._put(surf, "HULL", A.mid(x, -84), HUD_DIM, 8.5, "r")
             self._put(surf, f"{math.ceil(player.hull)}", A.mid(x, -63), color, 20, "r")
             for part, col in ((1.0, HUD_FAINT), (left, color)):      # a thin bar beside the shields' cells
@@ -379,12 +446,21 @@ class VisorHud(Hud):
         y = FRAME_Y - BAR_H * player.throttle
         solid(surf, [A.mid(-SIDE + 9, y), A.mid(-SIDE - 4, y - 6), A.mid(-SIDE - 4, y + 6)], HUD_GREEN)
 
+    @staticmethod
+    def _heat_state(world, player) -> tuple:
+        """Colour and number for the gun heat: in percent, or while the guns are
+        locked the seconds until they fire again."""
+        heat = min(1.0, max(0.0, player.heat))
+        if player.overheated:
+            return DANGER, f"{math.ceil(heat * player.cool_time(world.kit(player).laser))}S"
+        return DANGER if heat >= REDLINE else WARN if heat >= 0.5 else HUD_GREEN, f"{heat * 100:.0f}"
+
     def _heat(self, surf, world, player):
         """Right of the frame: gun heat, climbing an arc toward the red end where
         the guns lock. While they're locked, the seconds until they fire again."""
         A, u = self.art, self.art.u
         heat, hot = min(1.0, max(0.0, player.heat)), player.overheated
-        color = DANGER if hot or heat >= REDLINE else WARN if heat >= 0.5 else HUD_GREEN
+        color, value = self._heat_state(world, player)
         self._show(surf, A.arc)
         x, y = A.mid(ARC_X, 0)
         a = heat_angle(heat)
@@ -394,14 +470,12 @@ class VisorHud(Hud):
                      polar(x, y, (ARC_R - 28) * u, a + 2.6)], color)
         for mark in (0, 50, 100):
             self._put(surf, mark, A.mid(*polar(ARC_X, 0, ARC_R + 14, heat_angle(mark / 100))), HUD_DIM, 8.5)
-        value = f"{math.ceil(heat * player.cool_time(world.kit(player).laser))}S" if hot else f"{heat * 100:.0f}"
         self._put(surf, "LOCKED" if hot else "GUN HEAT", A.mid(SIDE + 6, 110), color if hot else HUD_DIM, 8.5)
         self._put(surf, value, A.mid(SIDE + 6, 131), color, 20)
 
     def _missile_alarm(self, surf, world, player):
-        """Range of the nearest missile, and a wedge on the ring for each one,
-        showing where it's coming from: up = ahead, down = behind you."""
-        A, u = self.art, self.art.u
+        """Range of the nearest missile, and a mark around the ring for each one
+        (_threat), showing where it's coming from: up = ahead, down = behind you."""
         nearest = None
         for m in world.missiles:
             if m.target_id != player.id:
@@ -409,12 +483,24 @@ class VisorHud(Hud):
             rel = world.arena.delta(player.pos, m.pos)
             dist = float(np.linalg.norm(rel))
             nearest = dist if nearest is None else min(nearest, dist)
-            a = self._bearing(player, rel)
-            solid(surf, band(A.cx, A.cy, (RING + 12) * u, (RING + 22) * u, a - 24, a + 24), DANGER)
-            solid(surf, band(A.cx, A.cy, (RING + 26) * u, (RING + 32) * u, a - 16, a + 16), scale(DANGER, 0.7))
+            self._threat(surf, self._bearing(player, rel))
         if nearest is not None:                  # flashes faster as it gets closer
             rate = 3 + 12 * max(0.0, 1 - nearest / 2000)
-            self._alarm(surf, f"MISSILE {nearest:.0f}", A.mid(0, -138), DANGER, 14, int(world.time * rate) % 2 == 0)
+            self._alarm(surf, f"MISSILE {nearest:.0f}", self.art.mid(0, self.MISSILE_Y), DANGER, 14,
+                        int(world.time * rate) % 2 == 0)
+
+    def _threat(self, surf, a):
+        """A missile is coming from `a` degrees to the right of straight ahead."""
+        A, u = self.art, self.art.u
+        solid(surf, band(A.cx, A.cy, (RING + 12) * u, (RING + 22) * u, a - 24, a + 24), DANGER)
+        solid(surf, band(A.cx, A.cy, (RING + 26) * u, (RING + 32) * u, a - 16, a + 16), scale(DANGER, 0.7))
+
+    def _chevrons(self, surf, a, r):
+        """Arrowheads coming in along `a`, as _threat draws in the other styles."""
+        A, u = self.art, self.art.u
+        for i in range(3):
+            stroke(surf, [polar(A.cx, A.cy, (r + 7 + i * 11) * u, a - 7), polar(A.cx, A.cy, (r + i * 11) * u, a),
+                          polar(A.cx, A.cy, (r + 7 + i * 11) * u, a + 7)], DANGER, self._w(2.6))
 
     @staticmethod
     def _bearing(player, rel) -> float:
@@ -448,8 +534,7 @@ class VisorHud(Hud):
                 x, y = (float(v) for v in camera.project(c[None, :])[0])
                 seen = 0 <= x < w and 0 <= y < h
             if not seen:
-                if is_target:
-                    self._pointer(surf, ship, self._bearing(player, rel), color)
+                self._unseen(surf, ship, dist, self._bearing(player, rel), color, is_target, camera.view_range)
                 continue
             if ship.is_capital:
                 size = max(14 * u, min(220 * u, camera.focal * world.tuning.capital.length * 0.4 / c[2]))
@@ -472,7 +557,15 @@ class VisorHud(Hud):
                 stroke(surf, [(lx, ly - r), (lx + r, ly), (lx, ly + r), (lx - r, ly)], color, self._w(1.5), True)
                 pygame.draw.circle(surf, color, (lx, ly), max(1, 1.5 * u))
         if not shown:
-            self._put(surf, "NO TARGET", A.foot(918, -82), HUD_DIM, 11)
+            self._no_target(surf)
+
+    def _no_target(self, surf):
+        self._put(surf, "NO TARGET", self.art.foot(918, -82), HUD_DIM, 11)
+
+    def _unseen(self, surf, ship, dist, bearing, color, is_target, reach):
+        """An enemy that isn't on the screen (or is beyond visual range, `reach`)."""
+        if is_target:
+            self._pointer(surf, ship, bearing, color)
 
     @staticmethod
     def _corners(surf, x, y, r, color, part, width):
@@ -531,14 +624,7 @@ class VisorHud(Hud):
         """Either side of the radar: the state of the guns, and the missiles."""
         A = self.art
         self._put(surf, "GUNS", A.foot(424, -122), HUD_DIM, 8.5)
-        if player.overheated:
-            state, col = "LOCKED", DANGER
-        elif player.rapid > 0:
-            state = f"RAPID {player.rapid:.0f}"
-            rc = POWERUP_COLORS["rapid"]
-            col = rc if player.rapid > 3 or int(self.clock * 6) % 2 else scale(rc, 0.4)
-        else:
-            state, col = "READY", HUD_GREEN
+        state, col = self._gun_state(player)
         self._put(surf, state, A.foot(466, -122), col, 9.5)
         kit = world.kit(player)
         carried = kit.missile.carried
@@ -546,22 +632,33 @@ class VisorHud(Hud):
         self._put(surf, kit.ordnance, A.foot(788, -122), HUD_DIM, 8.5, "r")
         if not carried:
             self._put(surf, "NONE", A.foot(798, -122), HUD_DIM, 9.5)
-        k = pitch / 17.0
         for i in range(carried):
-            x, y = 804 + i * pitch, -122
-            pts = [A.foot(x + dx * k, y + dy) for dx, dy in
-                   ((0, -9), (2.6, -4), (2.6, 3), (6, 9), (-6, 9), (-2.6, 3), (-2.6, -4))]
-            if i < player.missiles:
-                solid(surf, pts, HUD_GREEN)
-            else:
-                pygame.draw.aalines(surf, HUD_DIM, True, pts)
+            self._missile_icon(surf, A.foot(804 + i * pitch, -122), pitch / 17.0, i < player.missiles)
+
+    def _gun_state(self, player) -> tuple:
+        if player.overheated:
+            return "LOCKED", DANGER
+        if player.rapid > 0:                     # blinks when it's about to run out
+            col = POWERUP_COLORS["rapid"]
+            return f"RAPID {player.rapid:.0f}", col if player.rapid > 3 or int(self.clock * 6) % 2 else scale(col, 0.4)
+        return "READY", HUD_GREEN
+
+    def _missile_icon(self, surf, at, k, loaded):
+        """k = how wide, 1 being the usual."""
+        u = self.art.u
+        pts = [(at[0] + dx * k * u, at[1] + dy * u) for dx, dy in
+               ((0, -9), (2.6, -4), (2.6, 3), (6, 9), (-6, 9), (-2.6, 3), (-2.6, -4))]
+        if loaded:
+            solid(surf, pts, HUD_GREEN)
+        else:
+            pygame.draw.aalines(surf, HUD_DIM, True, pts)
 
     def _scope(self, surf, world, player, camera, poses):
         """Top-down radar, heading up. The rim is visual range; anything farther
         sits dim on the rim. Enemies are triangles, friends are dots."""
         A, u = self.art, self.art.u
-        x0, y0 = A.foot(640, RADAR_Y)
-        r = RADAR_R * u
+        x0, y0 = A.radar
+        r = A.radar_r * u
         pygame.draw.circle(surf, (0, 0, 0), (x0, y0), r)
         self._show(surf, A.scope)
         s = max(1.0, u)
@@ -616,15 +713,3 @@ class VisorHud(Hud):
                 pygame.draw.circle(surf, DANGER, (x, y), 3 * s)
             else:
                 pygame.draw.circle(surf, (230, 230, 230), (x, y), 1)
-
-
-def make_hud(style: str, old: Hud | None = None) -> Hud:
-    """The HUD for a style ("visor" or "classic"). Messages on the old one carry over."""
-    cls = VisorHud if style == "visor" else Hud
-    if type(old) is cls:
-        return old
-    new = cls()
-    if old is not None:
-        for name in ("clock", "carrier_alert", "toasts", "feed", "damage_flash", "hit_confirm", "killed_by", "leaving"):
-            setattr(new, name, getattr(old, name))
-    return new

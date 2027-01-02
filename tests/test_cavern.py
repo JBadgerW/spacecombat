@@ -11,7 +11,7 @@ from spacecombat.input.controls import ControlState
 from spacecombat.match import GUN, build_match
 from spacecombat.math3d import attitude, heading_climb
 from spacecombat.render.hud import pull_up, scope_walls
-from spacecombat.render.visor import make_hud
+from spacecombat.render.styles import STYLES, make_hud
 from spacecombat.scenarios import get, merged_tuning
 from spacecombat.sim.arena import Arena
 from spacecombat.sim.events import Hit, LaserFired
@@ -299,7 +299,7 @@ def test_a_lan_guest_gets_the_walls():
         r.close()
 
 
-@pytest.mark.parametrize("style", ["visor", "classic"])
+@pytest.mark.parametrize("style", list(STYLES))
 @pytest.mark.parametrize("station", ["dart", GUN])
 def test_every_hud_draws_by_a_wall(style, station):
     g = Game(config.load(), seed=3, start=get("cavern").setup({"bots": 1, "difficulty": "drones", "station": station}))

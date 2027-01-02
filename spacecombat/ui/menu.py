@@ -33,7 +33,7 @@ class Item:
     on_select: Callable[[], None] | None = None
     on_adjust: Callable[[int], None] | None = None   # called with -1 / +1
     on_clear: Callable[[], None] | None = None       # Backspace / Delete
-    hint: str = ""
+    hint: "str | Callable[[], str]" = ""
     spacer: bool = False
 
     @property
@@ -174,6 +174,7 @@ class Screen:
             st.text(surf, st.small, line, DIM, (x, y))
             y += 18
         hint = self.current().hint if self.items else ""
+        hint = hint() if callable(hint) else hint
         if hint and not st.capture:
             st.text(surf, st.small, hint, DIM, (w // 2, h - 90), "midtop")
 

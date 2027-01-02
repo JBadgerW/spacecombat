@@ -8,7 +8,7 @@ from spacecombat.match import GUN, STATIONS, MatchSetup, build_match
 from spacecombat.net import protocol as P
 from spacecombat.net.client import ClientSession
 from spacecombat.render.models import CRAFT_MODELS
-from spacecombat.render.visor import make_hud
+from spacecombat.render.styles import STYLES, make_hud
 from spacecombat.sim import events as ev
 from spacecombat.sim.arena import Arena
 from spacecombat.sim.hangar import ANVIL, CRAFT, DART, GNAT, MAUL
@@ -266,7 +266,7 @@ def test_flying_and_dying_draw(game, craft, scenario):
     game.start_match(setup)
     assert game.player.craft == craft
     game.input.read = lambda dt: ControlState(fire=True, yaw=0.2)
-    for style in ("visor", "classic"):
+    for style in STYLES:
         game.hud = make_hud(style, game.hud)
         for chase in (False, True):
             game.chase_view = chase

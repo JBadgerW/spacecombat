@@ -8,6 +8,7 @@ from spacecombat import scenarios
 from spacecombat.input.controls import ControlState
 from spacecombat.match import GUN, MatchSetup, build_match
 from spacecombat.math3d import attitude, heading_climb
+from spacecombat.render.styles import STYLES, make_hud
 from spacecombat.sim import events as ev
 from spacecombat.sim import gunnery
 from spacecombat.sim.rules import TEAMS, standings
@@ -399,8 +400,7 @@ def test_the_gunners_display_draws(game, scenario, size):
     p = game.player
     assert p.gunner
     game.input.read = lambda dt: ControlState(fire=True, yaw=0.4, pitch=0.2)
-    for style in ("visor", "classic"):
-        from spacecombat.render.visor import make_hud
+    for style in STYLES:
         game.hud = make_hud(style, game.hud)
         for _ in range(4):
             for _ in range(10):

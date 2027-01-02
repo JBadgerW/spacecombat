@@ -167,9 +167,26 @@ The **visor** (the default) frames your gunsight and puts everything around it:
   friends are dots, and your target is circled.
 - **Top:** the score, the time left and the carriers' hulls.
 
-**Classic** is the original layout described under Combat: bars beside the
-crosshair and a console with the radar. Switch in Options at any time, even in
-the middle of a match.
+There are four more styles. They all show the same information, so pick whichever
+you like to look at:
+
+- **Eagle:** the glass of a fighter jet. Speed and your target's range run on
+  moving tapes at the sides (the thick part of the range tape is inside gun range), and your
+  heading along the top, with your target and the carriers marked on it. A horizon
+  shows which way is up. Shields, hull and gun heat wrap the ring, and the
+  radar stands below on a pedestal.
+- **Halo:** everything circles the crosshair: shields and hull on the left, gun heat on
+  the right, speed above, missiles below. Arrowheads on the outer ring are enemies you
+  can't see (up is ahead, down is behind), larger as they come closer. The radar and your
+  target are in the bottom corners, and nothing else blocks the view.
+- **Deck:** a full cockpit. A wide dashboard has your ship inside its shield ring (its
+  color is the state of the hull), your target's wireframe as it's really
+  pointing, the radar and the score. A row of caution lights stays dark until
+  something needs you. It hides the most of the view.
+- **Classic:** the original layout described under Combat: bars beside the
+  crosshair and a console with the radar.
+
+Switch in Options at any time, even in the middle of a match.
 
 ## Starting a game
 
@@ -447,7 +464,7 @@ Options (title screen or the in-game menu) changes things right away:
 - **Phosphor glow**: off (the default), low or high. A soft halo around every
   line, like a vector monitor. It costs about 6 ms a frame at 1280 x 720; turn
   it off if the game stutters.
-- **HUD style**: visor (the default) or classic. See [The HUD](#the-hud).
+- **HUD style**: visor (the default), eagle, halo, deck or classic. See [The HUD](#the-hud).
 - **Lettering**: vector (drawn with lines, like the old cabinets) or classic
   (an ordinary font).
 - **Field of view**, **frame limit** and **volume**.

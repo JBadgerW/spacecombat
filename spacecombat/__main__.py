@@ -42,7 +42,7 @@ from .render.models import (CAPITAL, CRAFT_MODELS, PALETTE, POWERUP_COLORS, POWE
                             draw_gun, missile_model)
 from .render.structures import StructureSet
 from .render.starfield import SkyStars
-from .render.visor import make_hud
+from .render.styles import make_hud
 from .render.wire import WireRenderer
 from .sim import gunnery
 from .sim.events import Killed
