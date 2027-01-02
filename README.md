@@ -170,7 +170,7 @@ The **visor** (the default) frames your gunsight and puts everything around it:
 There are four more styles. They all show the same information, so pick whichever
 you like to look at:
 
-- **Eagle:** the glass of a fighter jet. Speed and your target's range run on
+- **Eagle:** a fighter jet's gunsight. Speed and your target's range run on
   moving tapes at the sides (the thick part of the range tape is inside gun range), and your
   heading along the top, with your target and the carriers marked on it. A horizon
   shows which way is up. Shields, hull and gun heat wrap the ring, and the

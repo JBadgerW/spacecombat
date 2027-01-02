@@ -11,7 +11,7 @@ from .visor import VisorHud
 STYLES = {"visor": VisorHud, "eagle": EagleHud, "halo": HaloHud, "deck": DeckHud, "classic": Hud}
 HINTS = {
     "visor": "A framed gunsight with everything around it",
-    "eagle": "Fighter-jet glass: speed, range and heading on moving tapes",
+    "eagle": "A fighter jet's gunsight: speed, range and heading on moving tapes",
     "halo": "Everything circles the crosshair, with an outer ring that points at enemies you can't see",
     "deck": "A full cockpit: warning lights, your ship and your target on a wide dashboard",
     "classic": "The original: bars beside the crosshair and a small console",

@@ -1,10 +1,10 @@
-"""The "eagle" heads-up display: the glass of a jet fighter's gunsight.
+"""The "eagle" heads-up display: a jet fighter's gunsight.
 
 Speed on a moving tape to the left, your target's range on one to the right
 (the thick part is inside gun range), and your heading along the top, where
 your target and the carriers are marked. Shields and gun heat wrap the ring, a
-horizon and climb lines show which way is up, and the glass stands on a
-pedestal that holds the radar.
+horizon and climb lines show which way is up, and a pedestal below holds the
+radar.
 """
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from .hud import DANGER, HUD_DIM, HUD_FAINT, HUD_GREEN, WARN, scale
 from .models import PALETTE
 from .visor import RING, Layout, VisorHud, band, level_color, polar, solid, stroke
 
-GLASS = [(-125, 200), (-328, 148), (-345, -252), (-225, -302), (225, -302), (345, -252), (328, 148), (125, 200)]
 TAPE_TOP, TAPE_END = -124, 124              # the speed and range tapes
 SPEED_X, RANGE_X = -268, 268
 SPEED_SCALE = 0.95                          # design units for each unit of speed
@@ -30,8 +29,7 @@ class GlassLayout(Layout):
 
     def build(self) -> None:
         self.pedestal = [self.foot(500, 0), self.mid(-125, 200), self.mid(125, 200), self.foot(780, 0)]
-        self.frame = (self._lines([self.mid(*p) for p in GLASS], HUD_FAINT, 1.6)
-                      + self._lines(self.pedestal, HUD_DIM, 1.6))
+        self.frame = self._lines(self.pedestal, HUD_DIM, 1.6)
         self.ring = self._ring(RING, HUD_DIM, 1.4, 2.0)
         D, G = HUD_DIM, HUD_GREEN
         arcs = []
