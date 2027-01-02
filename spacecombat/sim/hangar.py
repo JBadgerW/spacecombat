@@ -32,23 +32,23 @@ class Craft:
 
 
 CRAFT = {
-    DART: Craft("DART", "All-rounder: no great strength, no great weakness"),
+    DART: Craft("DART", "All-rounder: no great weakness, and a hull that holds for a while after its shields are gone"),
     GNAT: Craft(
         "GNAT", "Dogfighter: out-turns everything, can stop dead, guns barely heat up. Thin shields, no missiles",
         ship={"min_speed": 0.0, "max_speed": 330.0, "yaw_rate": 2.0, "max_climb": 0.8,
-              "max_shields": 55.0, "radius": 15.0, "hit_radius": 22.0},
+              "max_shields": 55.0, "max_hull": 0.0, "radius": 15.0, "hit_radius": 22.0},
         laser={"damage": 8.0, "heat_time": 15.0, "muzzles": ((-17.0, 0.0, 9.0), (17.0, 0.0, 9.0))},
         missile={"carried": 0}),
     ANVIL: Craft(
         "ANVIL", "Heavy gunship: four cannons and the thickest shields. Slow, clumsy and a huge target",
         ship={"min_speed": 60.0, "max_speed": 243.0, "yaw_rate": 0.75, "max_climb": 0.45,
-              "max_shields": 200.0, "radius": 28.0, "hit_radius": 42.0},
+              "max_shields": 200.0, "max_hull": 0.0, "radius": 28.0, "hit_radius": 42.0},
         laser={"damage": 10.0, "cooldown": 0.06, "heat_time": 2.5,
                "muzzles": ((-21.0, -1.0, 27.0), (21.0, -1.0, 27.0), (-28.0, -1.0, 22.0), (28.0, -1.0, 22.0))}),
     MAUL: Craft(
         "MAUL", "Torpedo bomber: always has 2 torpedoes, and 5 sink a carrier. Too slow to escape a dogfight",
         ship={"min_speed": 65.0, "max_speed": 255.0, "yaw_rate": 0.7, "max_climb": 0.45,
-              "max_shields": 150.0, "radius": 26.0, "hit_radius": 40.0},
+              "max_shields": 150.0, "max_hull": 0.0, "radius": 26.0, "hit_radius": 40.0},
         laser={"damage": 10.0, "cooldown": 0.16, "muzzles": ((-4.0, -1.0, 26.0), (4.0, -1.0, 26.0))},
         missile={"carried": 2, "damage": 250.0, "max_speed": 450.0, "turn_rate": 0.35,
                  "rails": ((-32.0, 3.0, 24.0), (32.0, 3.0, 24.0))},

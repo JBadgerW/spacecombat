@@ -351,7 +351,7 @@ class VisorHud(Hud):
             pygame.draw.circle(surf, HUD_GREEN, p, 4 * A.u)
 
     def _status(self, surf, player, frac):
-        """Left of the frame: shields above, speed below."""
+        """Left of the frame: shields above (and the hull, in a ship that has one), speed below."""
         A, u = self.art, self.art.u
         x = -SIDE - 18
         color = HUD_GREEN if frac > 0.5 else WARN if frac > CRITICAL else DANGER
@@ -365,6 +365,14 @@ class VisorHud(Hud):
             bx, by = A.mid(-SIDE, -FRAME_Y + BAR_H - (i + 1) * cell + 1.2)
             on = frac * SHIELD_CELLS > i
             pygame.draw.rect(surf, color if on else HUD_FAINT, (bx, by, 12 * u, max(1, (cell - 2.4) * u)))
+        if player.max_hull:
+            left = player.hull / player.max_hull
+            color = HUD_GREEN if left > 0.5 else WARN if left > CRITICAL else DANGER
+            self._put(surf, "HULL", A.mid(x, -84), HUD_DIM, 8.5, "r")
+            self._put(surf, f"{math.ceil(player.hull)}", A.mid(x, -63), color, 20, "r")
+            for part, col in ((1.0, HUD_FAINT), (left, color)):      # a thin bar beside the shields' cells
+                bx, by = A.mid(-SIDE - 9, -FRAME_Y + BAR_H * (1 - part))
+                pygame.draw.rect(surf, col, (bx, by, 5 * u, BAR_H * part * u))
         self._put(surf, "SPEED", A.mid(x, 25), HUD_DIM, 8.5, "r")
         self._put(surf, f"{player.speed:.0f}", A.mid(x, 46), HUD_GREEN, 20, "r")
         self._show(surf, A.ladder)
@@ -475,11 +483,14 @@ class VisorHud(Hud):
 
     @staticmethod
     def _gauge(surf, x, y, w, h, ship, color):
-        """A ship's shields (or hull)."""
+        """A ship's shields (or a carrier's hull), with a thin line under them for a fighter's hull."""
         frac = max(0.0, min(1.0, ship.shields / ship.spec.max_shields))
         r = pygame.Rect(int(x), int(y), int(w), max(5, int(h)))
         pygame.draw.rect(surf, scale(color, 0.55), r, 1)
         pygame.draw.rect(surf, color, (r.x + 2, r.y + 2, int((r.w - 4) * frac), r.h - 4))
+        if ship.max_hull:
+            for part, col in ((1.0, scale(color, 0.3)), (ship.hull / ship.max_hull, color)):
+                pygame.draw.rect(surf, col, (r.x, r.bottom + 2, int(r.w * part), max(2, r.h // 3)))
 
     def _lock(self, surf, x, y, size, progress):
         """The points of a diamond, closing in on the target while locking; red

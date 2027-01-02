@@ -113,6 +113,10 @@ stick's throttle lever is ignored until you first move it.
   1,700. A bolt counts as a hit within 30 units of a ship (a little more
   generous than the wireframe). Shields: 100; they recharge at 6/second once
   you've gone 5 seconds without a hit. Ramming does 45 damage to both ships.
+- **Hull:** a Dart flown by a player also has 50 points of hull. Once the shields are
+  down, damage comes off the hull, and you're destroyed when that's gone too. Shields
+  recharge as usual, but nothing repairs the hull until you respawn. Bots and the
+  other ships have none.
 - **Gun heat:** 3 seconds of steady fire overheats the guns, whatever their
   fire rate (15 in a Gnat, 2.5 in an Anvil). They then lock until they're
   completely cool. Cooling from full takes 5 seconds, and each further overheat doubles that (10, 20, 40...)
@@ -134,8 +138,8 @@ stick's throttle lever is ignored until you first move it.
   goes through the enemies in visual range instead. You keep a target until
   it's destroyed; then the enemy nearest the centre takes its place.
 - See-through bars flank the crosshair: throttle on the left (your speed is
-  the number under it), and shields (yellow under 50%, red under 25%) and gun
-  heat on the right. While the guns are locked, the number under the heat bar
+  the number under it), and shields, hull (both yellow under 50%, red under 25%)
+  and gun heat on the right. While the guns are locked, the number under the heat bar
   is the seconds until they fire again.
 - Cockpit view has a small console at the bottom centre of the screen. It
   holds the radar and, beside it, your target's name, range and shields, and
@@ -148,7 +152,8 @@ The **visor** (the default) frames your gunsight and puts everything around it:
 
 - **Left of the frame:** shields, with the seconds until they start recharging
   after a hit, and your speed with a throttle ladder. The frame itself turns
-  red at 25% shields.
+  red at 25% shields. A Dart's hull is the thin bar beside the shields, and the
+  number under them.
 - **Right of the frame:** gun heat, climbing the arc toward the red end, where
   the guns lock. While they're locked, the number is the seconds until they
   fire again.
@@ -322,6 +327,7 @@ during a match: pause menu, **Change Station**. Bots all fly Darts.
 | Turn (degrees/s) | 69 | 115 | 43 | 40 |
 | Steepest climb | 34 deg | 46 deg | 26 deg | 26 deg |
 | Shields | 100 | 55 | 200 | 150 |
+| Hull (players only) | 50 | none | none | none |
 | Laser damage, a second at the full rate | 100 | 67 | 167 | 63 |
 | Bolts hit within | 30 | 22 | 42 | 40 |
 | Carries | 4 missiles | none | 4 missiles | 2 torpedoes |
@@ -390,6 +396,8 @@ lives in `spacecombat/sim/tuning.py` (the structures and guns are under
 `terrain` and `guns`), and you can override any of them in `settings.json`:
 
     "tuning": {"ceiling": 800, "ship": {"max_speed": 500}, "guns": {"count": 5}}
+
+A Dart's hull is `max_hull` under `ship`, and `bot_hull` gives the bots one.
 
 `ship`, `laser` and `missile` are the Dart's, and the other ships' wherever they don't
 have their own. To change one of those, name it under `craft`:

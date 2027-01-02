@@ -141,7 +141,7 @@ def test_kills_from_a_gun_are_yours():
     foe = foe_at(w, me, (0, 200, 300))
     silence_the_rest(w, me)
     hold(foe)
-    foe.shields = 1.0
+    foe.shields, foe.hull = 1.0, 0.0
     point_at(w, me, (0, 200, 300))
     evs = run(w, 0.6, {me.id: ControlState(fire=True)})
     assert me.kills == 1

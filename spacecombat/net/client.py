@@ -197,6 +197,7 @@ class ClientSession:
             present.add(sid)
             if sid not in w.ships:
                 w.add_ship(str(name), team=int(team), color=int(color), ship_id=sid, kind=kind)
+            w.ships[sid].armed = int(token) == -1        # a bot (their hulls differ)
             if int(token) == self.token:
                 self.own_id = sid
             if int(token) == -1:

@@ -364,6 +364,9 @@ class Hud:
             ty = rows[2] + lh // 2 - 4
             pygame.draw.rect(surf, HUD_DIM, (x, ty, width, 8), 1)
             pygame.draw.rect(surf, tcol, (x + 2, ty + 2, int((width - 4) * tfrac), 4))
+            if target.max_hull:                  # its hull: a thin line under its shields
+                pygame.draw.rect(surf, scale(tcol, 0.3), (x, ty + 10, width, 3))
+                pygame.draw.rect(surf, tcol, (x, ty + 10, int(width * target.hull / target.max_hull), 3))
         else:
             put("NO TARGET", x, rows[0], HUD_FAINT)
 
@@ -386,7 +389,8 @@ class Hud:
 
     def _bars(self, surf, world, player, cx, cy):
         """Upright, see-through bars either side of the crosshair: throttle
-        (with your speed under it) on the left, shields and gun heat on the right."""
+        (with your speed under it) on the left; shields, hull (in a ship
+        that has one) and gun heat on the right."""
         frac = max(0.0, player.shields / player.spec.max_shields)
         col = HUD_GREEN if frac > 0.5 else WARN if frac > 0.25 else DANGER
         h = surf.get_height()
@@ -394,6 +398,11 @@ class Hud:
         self._bar(surf, cx - off, cy, 1, int(h * 0.24), player.throttle, HUD_GREEN,
                   "SPD", f"{player.speed:.0f}")
         self._bar(surf, cx + off, cy, -1, int(h * 0.24), frac, col, "SHLD", f"{frac * 100:.0f}%")
+        if player.max_hull:
+            off += 70
+            hull = player.hull / player.max_hull
+            col = HUD_GREEN if hull > 0.5 else WARN if hull > 0.25 else DANGER
+            self._bar(surf, cx + off, cy, -1, int(h * 0.24), hull, col, "HULL", f"{math.ceil(hull * 100)}%")
         heat, value = player.heat, f"{player.heat * 100:.0f}%"
         col = HUD_GREEN if heat < 0.5 else WARN if heat < 0.8 else DANGER
         if player.overheated:                    # locked: count down the seconds left

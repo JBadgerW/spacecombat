@@ -25,7 +25,7 @@ from ..sim.hangar import known
 from ..sim.rules import MatchOver
 
 MAGIC = b"SC"
-VERSION = 13
+VERSION = 14
 GAME_PORT = 47800
 DISCOVERY_PORT = 47801
 MAX_PACKET = 65000
@@ -90,7 +90,7 @@ def controls_from_wire(w) -> ControlState:
 
 
 # ---- ships ----------------------------------------------------------------
-SHIP_FIELDS = ("alive", "throttle", "shields", "kills", "deaths", "missiles", "lock_progress",
+SHIP_FIELDS = ("alive", "throttle", "shields", "hull", "kills", "deaths", "missiles", "lock_progress",
                "incoming", "target_id", "invulnerable", "respawn_timer", "last_hit_time", "rapid",
                "full_rate", "heat", "overheated", "overheats", "hull_damage",
                "gunner", "post", "manned_by", "missile_cooldown", "reload_timer", "craft")
@@ -98,7 +98,7 @@ SHIP_FIELDS = ("alive", "throttle", "shields", "kills", "deaths", "missiles", "l
 
 def ship_to_wire(s) -> list:
     return [s.id, _v(s.pos), rot_to_wire(s.R), _v(s.ang_vel, 4), s.sector.tolist(),
-            int(s.alive), round(s.throttle, 4), round(s.shields, 2), s.kills, s.deaths, s.missiles,
+            int(s.alive), round(s.throttle, 4), round(s.shields, 2), round(s.hull, 2), s.kills, s.deaths, s.missiles,
             round(s.lock_progress, 3), s.incoming, s.target_id, round(s.invulnerable, 2),
             round(s.respawn_timer, 2), round(s.last_hit_time, 3), round(s.rapid, 2),
             int(s.full_rate), round(s.heat, 4), int(s.overheated), s.overheats,
@@ -107,12 +107,12 @@ def ship_to_wire(s) -> list:
 
 
 def ship_from_wire(w) -> dict:
-    (sid, pos, rot, ang, sector, alive, throttle, shields, kills, deaths, missiles, lock, incoming,
+    (sid, pos, rot, ang, sector, alive, throttle, shields, hull, kills, deaths, missiles, lock, incoming,
      target, invuln, respawn, last_hit, rapid, full_rate,
      heat, overheated, overheats, hull_damage, gunner, post, manned_by, missile_cooldown, reload_timer, craft) = w
     return {"id": int(sid), "pos": _arr(pos), "R": rot_from_wire(rot), "ang_vel": _arr(ang),
             "sector": np.array(sector, dtype=int), "alive": bool(alive), "throttle": float(throttle),
-            "shields": float(shields), "kills": int(kills), "deaths": int(deaths),
+            "shields": float(shields), "hull": float(hull), "kills": int(kills), "deaths": int(deaths),
             "missiles": int(missiles), "lock_progress": float(lock), "incoming": int(incoming),
             "target_id": int(target), "invulnerable": float(invuln), "respawn_timer": float(respawn),
             "last_hit_time": float(last_hit), "rapid": float(rapid),

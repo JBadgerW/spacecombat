@@ -492,20 +492,23 @@ class World:
         attacker = self.ships.get(attacker_id)
         if ship.is_capital and attacker is not None and attacker.is_pilot:
             attacker.hull_damage += min(amount, ship.shields)
-        ship.shields -= amount
+        # Shields first; what gets through comes off the hull, which never recharges.
+        through = max(0.0, amount - ship.shields)
+        ship.shields = max(0.0, ship.shields - amount)
+        ship.hull = max(0.0, ship.hull - through)
         ship.since_hit = 0.0
         ship.last_hit_time = self.time
         if attacker_id:
             ship.last_attacker = attacker_id
         events.append(Hit(ship.manned_by or ship.id, attacker_id, amount, np.array(pos, float), kind))
-        if ship.shields <= 0:
+        if ship.shields <= 0 and ship.hull <= 0:
             self._kill(ship, attacker_id, kind, events)
 
     def _kill(self, ship: Ship, killer_id: int, kind: str, events: list) -> None:
         """Destroy a ship. A gun takes the pilot in it along (and the event names
         the pilot). Kind "station" is a pilot blowing up what they're leaving."""
         ship.alive = False
-        ship.shields = 0.0
+        ship.shields = ship.hull = 0.0
         ship.respawn_timer = (self.tuning.guns.rebuild if ship.is_gun else
                               self.tuning.capital.turret_rebuild if ship.is_turret else RESPAWN_TIME)
         ship.deaths += kind != "station"
@@ -563,6 +566,7 @@ class World:
         ship.pos, ship.R = self._spawn_pose(ship)
         ship.alive = True
         ship.shields = ship.spec.max_shields
+        ship.hull = ship.max_hull
         ship.invulnerable = SPAWN_PROTECTION if ship.is_fighter else 0.0
         ship.since_hit = 99.0
         ship.throttle = 0.5
@@ -935,7 +939,7 @@ class World:
             return
         self._ram_cooldowns[key] = RAM_COOLDOWN
         hp = self.arena.wrap(centers[k] + self.arena.delta(centers[k], ship.pos) * (radius / max(d[k], 1e-6)))
-        self.damage(ship, max(spec.ram_damage, ship.spec.max_shields), cap.id, hp, "ram", events)
+        self.damage(ship, max(spec.ram_damage, ship.spec.max_shields + ship.max_hull), cap.id, hp, "ram", events)
         if self.is_enemy(ship, cap):
             self.damage(cap, RAM_DAMAGE, ship.id, hp, "ram", events)
 

@@ -41,6 +41,8 @@ class ShipSpec:
     radius: float = 20.0           # body radius (ramming, missile fuse)
     hit_radius: float = 0.0        # laser bolts hit within this of its centre (0 = the laser's own)
     max_shields: float = 100.0
+    max_hull: float = 50.0         # a player's: damage it takes once the shields are down (never recharges)
+    bot_hull: float = 0.0          # the same for bots
     shield_regen: float = 6.0      # points / second ...
     regen_delay: float = 5.0       # ... once this long has passed without a hit
 
@@ -79,6 +81,7 @@ class Ship:
     # Combat state
     alive: bool = True
     shields: float = 100.0
+    hull: float = 0.0              # see max_hull (a carrier's hull is its `shields`)
     since_hit: float = 99.0        # seconds since last damage
     invulnerable: float = 0.0      # seconds of spawn protection left
     respawn_timer: float = 0.0
@@ -109,6 +112,7 @@ class Ship:
 
     def __post_init__(self):
         self.shields = self.spec.max_shields
+        self.hull = self.max_hull
         self.snap()
 
     def snap(self) -> None:
@@ -129,6 +133,13 @@ class Ship:
     def is_fighter(self) -> bool:
         """A pilot's ship that is flying (or will be, when it respawns)."""
         return self.kind == "fighter" and not self.gunner
+
+    @property
+    def max_hull(self) -> float:
+        """The hull it starts each life with: only ships that are flown have one."""
+        if not self.is_fighter:
+            return 0.0
+        return self.spec.bot_hull if self.armed else self.spec.max_hull
 
     @property
     def is_gun(self) -> bool:
